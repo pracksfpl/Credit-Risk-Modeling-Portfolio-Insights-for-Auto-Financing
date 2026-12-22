@@ -1,5 +1,5 @@
 stage,model,cv_auc,cv_auc_std,cv_log_loss,best_settings
-origination,Logistic Regression,0.814215,0.0157879,0.184812,alpha = 100
-origination,Random Forest,0.813858,0.0183274,0.185814,"max_features = 0.5, min_samples_leaf = 100"
-early,Logistic Regression,0.834877,0.0106376,0.174154,alpha = 300
-early,Random Forest,0.831072,0.0137402,0.174647,"max_features = 0.3, min_samples_leaf = 25"
+origination,Logistic Regression,0.825076,0.0106979,0.167818,alpha = 100
+origination,Random Forest,0.815591,0.0126989,0.170457,"max_features = 0.3, min_samples_leaf = 50"
+early,Logistic Regression,0.83902,0.0253574,0.162464,alpha = 100
+early,Random Forest,0.833465,0.0294863,0.164296,"max_features = 0.3, min_samples_leaf = 25"

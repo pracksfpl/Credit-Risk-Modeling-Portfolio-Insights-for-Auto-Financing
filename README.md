@@ -16,20 +16,18 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 | Model (tested on 2024 loans) | AUC | KS | Brier |
 |---|---|---|---|
-| **Logistic Regression** | 0.793 | 0.450 | 0.0506 |
-| Random Forest | 0.790 | 0.457 | 0.0511 |
-| Credit score only | 0.763 | 0.425 | 0.0524 |
+| **Logistic Regression** | 0.820 | 0.527 | 0.0403 |
+| Random Forest | 0.816 | 0.507 | 0.0409 |
+| Credit score only | 0.801 | 0.487 | 0.0417 |
 
-- **Strongest predictors:** credit score, debt-to-income and loan-to-value.
-- **Ranking power:** the riskiest 20% of loans hold 58% of defaults.
-- **Vehicle class:** sedans default at 9.1% and SUVs at 5.2%, but the credit tiers of their buyers explain almost all of that gap. The car matters after a default: the lender expects to lose 46% of the balance on a typical electric car and 40% on a typical pickup.
-- **Pricing:** assuming a 3.5% funding cost, 11% of 2024 loans were priced below the model's break-even APR and returned -0.9% a year (95% interval -1.6% to -0.2%), against +3.5% for the rest. 88% of them were for new cars.
-- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned +0.4% a year, against +2.7% for all others.
-- **Concentration:** subprime tiers are 11.7% of dollars lent and 43.5% of expected loss.
-- **Stress test:** a repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices lifts expected loss from $10.4M to $15.8M.
-- **Early warning:** adding six months of payment history lifts AUC from 0.790 to 0.810 on loans still open.
-- **Luck check:** the underpriced loans also lost money in 19 of 20 new random portfolios I simulated. The model beat the credit score in all of them, but by less than here (0.017 against 0.030 AUC).
-- **Look-ahead check:** with only what a lender knew in January 2024, the underpriced loans still returned -0.8% a year.
+- **Strongest predictors:** credit score, debt-to-income and payment-to-income.
+- **Ranking power:** the riskiest 20% of loans hold 66% of defaults.
+- **Vehicle class:** sedans default at 8.3% and SUVs at 3.9%, but the credit tiers of their buyers explain almost all of that gap. The car matters after a default: the lender expects to lose 57% of the balance on a typical electric car and 53% on a typical pickup.
+- **Pricing:** 4% of 2024 loans carried an APR more than a point below the model's break-even rate (with a 3.5% funding cost). They returned -3.8% a year (95% interval -6.0% to -1.8%), against +3.3% for loans above break-even.
+- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned -0.1% a year, against +2.3% for all others.
+- **Losses:** subprime tiers are 12% of dollars lent and 44% of expected loss. A repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices would lift expected loss from $11.6M to $16.6M.
+- **Early warning:** 18% of borrowers who paid late in the first six months went on to default, against 4% of the others.
+- **Checks:** in 20 new random portfolios the model beat the credit score in all 20, and the badly priced loans lost money in all 20 (-1.8% a year on average). With only what a lender knew in January 2024, those loans still returned -2.5%.
 
 <!-- results:end -->
 
@@ -90,16 +88,18 @@ in [`src/config.py`](src/config.py). Column definitions are in the
 - **Features:** payment-to-income, debt-to-income, loan-to-value, expected
   depreciation and projected months of negative equity, plus credit-file and
   employment fields. Left out on purpose: age and two features tied to it (fair
-  lending), and APR (it already reflects the lender's view of risk).
+  lending), APR (it already reflects the lender's view of risk) and vehicle class (the
+  depreciation rate is calculated from it).
 - **Models:** tuned on 5-fold cross-validation log loss, so the probabilities
   can be used in dollar calculations.
 - **Loss:** expected loss = PD x LGD x EAD, with LGD and EAD estimated from
   training-vintage defaults. LGD depends on what the car should be worth by then.
 - **Pricing:** a loan's break-even APR covers funding, servicing, booking cost and
-  expected loss. Loans priced below it are flagged.
-- **Realism:** the report compares loan size, payment, APR, term, credit tiers, late
-  payments and depreciation with published figures from Experian, the New York Fed, the
-  CFPB, the Bureau of Labor Statistics and iSeeCars.
+  expected loss. Loans priced more than a point below it are flagged.
+- **Realism:** the report's appendix compares loan sizes, rates, credit tiers, late
+  payments, early payoffs, recoveries and depreciation with published figures from
+  Experian, the Federal Reserve, the CFPB, KBRA, the Bureau of Labor Statistics and
+  iSeeCars.
 
 ## Power BI dashboard
 

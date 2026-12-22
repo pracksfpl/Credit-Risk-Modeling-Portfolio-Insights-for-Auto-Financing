@@ -178,7 +178,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Share of dollars lent vs expected loss'"
+                  "Value": "'Share of dollars lent vs expected loss (PD x LGD x EAD)'"
                 }
               }
             }

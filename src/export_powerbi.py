@@ -59,6 +59,7 @@ COLUMNS = {
     "Balance Years": ("double", "type number"),
     "Defaulted": ("int64", "Int64.Type"),
     "Underpriced": ("int64", "Int64.Type"),
+    "Reprice": ("int64", "Int64.Type"),
 }
 SORT_BY = {"Credit Tier": "Tier Order", "PTI Band": "PTI Band Order",
            "LTV Band": "LTV Band Order"}
@@ -89,6 +90,7 @@ MEASURES = {
         f"CALCULATE ( [Default Rate], Loans[Vintage] = {config.TEST_VINTAGE} )", "0.0%"),
     "Average APR": ("AVERAGE ( Loans[APR] )", "0.00%"),
     "Underpriced Share": ("AVERAGE ( Loans[Underpriced] )", "0.0%"),
+    "Reprice Share": ("AVERAGE ( Loans[Reprice] )", "0.0%"),
     "Share of Originations": (
         "DIVIDE ( [Originations], CALCULATE ( [Originations], ALLSELECTED () ) )",
         "0%"),
@@ -149,6 +151,7 @@ def dashboard_data():
         "Balance Years": df["avg_balance_years"].round(2),
         "Defaulted": df["default_24m"],
         "Underpriced": df["underpriced"].astype(int),
+        "Reprice": df["reprice"].astype(int),
     })
     return out[list(COLUMNS)]
 
@@ -361,19 +364,21 @@ def report_pages():
     ]
 
     loss = header("Expected loss and pricing",
-                  "Expected loss = PD x LGD x EAD. Underpriced: the lender earns less "
-                  f"than break-even. Blank: under {MIN_LOANS} loans.")
+                  "Underpriced: the lender earns less than the break-even APR. Reprice: "
+                  "more than a point less.")
     loss += [
-        matrix((16, 94, 620, 290), "Return per year: credit tier x risk band",
+        matrix((16, 94, 620, 290), "Return per year: credit tier x risk band "
+               f"(blank: under {MIN_LOANS} loans)",
                "Credit Tier", "Risk Band", safe_return, RED_TO_BLUE),
-        column_chart((644, 94, 620, 290), "Share of dollars lent vs expected loss",
+        column_chart((644, 94, 620, 290),
+                     "Share of dollars lent vs expected loss (PD x LGD x EAD)",
                      "Credit Tier", ["Share of Originations",
                                      "Share of Expected Loss"]),
         table((16, 392, 1248, 320), "Pricing by credit tier (choose vintage "
               f"{config.TEST_VINTAGE} to match the report)", "Credit Tier",
-              ["Loan Count", "Originations", "Average APR", "Default Rate",
-               "Expected Loss", "Net Loss", "EL Rate", "Annual Return",
-               "Underpriced Share"], sort=("Credit Tier", "Ascending")),
+              ["Loan Count", "Average APR", "Default Rate", "Expected Loss",
+               "Net Loss", "EL Rate", "Annual Return", "Underpriced Share",
+               "Reprice Share"], sort=("Credit Tier", "Ascending")),
     ]
     return [("overview", "Portfolio Overview", overview),
             ("drivers", "Risk Drivers", drivers),

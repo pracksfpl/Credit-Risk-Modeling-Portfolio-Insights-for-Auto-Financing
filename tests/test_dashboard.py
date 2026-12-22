@@ -50,7 +50,8 @@ def test_preview_numbers_match_the_report(loans):
             ("EL Rate", loans, metrics["portfolio"]["el_rate"]),
             ("Annual Return", loans, metrics["portfolio"]["annual_return"]),
             ("Average APR", loans, metrics["portfolio"]["avg_apr"]),
-            ("Underpriced Share", test_loans, metrics["pricing"]["underpriced_share"])]:
+            ("Underpriced Share", test_loans, metrics["pricing"]["underpriced_share"]),
+            ("Reprice Share", test_loans, metrics["pricing"]["reprice_share"])]:
         assert measure(name, group, loans) == pytest.approx(expected, abs=5e-5), name
 
 

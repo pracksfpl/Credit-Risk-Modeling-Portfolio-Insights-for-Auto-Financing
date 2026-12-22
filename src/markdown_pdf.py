@@ -138,12 +138,15 @@ def parse(markdown, base_dir, styles):
         heading = re.fullmatch(r"(#{1,3}) (.+)", block)
         if heading:
             style = {1: "title", 2: "h2", 3: "h3"}[len(heading.group(1))]
-            story.append(CondPageBreak(1.2 * inch))   # no heading alone at the bottom
+            if not (story and introduces_next(story[-1])):
+                story.append(CondPageBreak(1.2 * inch))   # none alone at the bottom
             story.append(Paragraph(inline(heading.group(2)), styles[style]))
         elif image:
             add_together(make_image((base_dir / image.group(2)).resolve(),
                                     image.group(1), styles))
         elif block.startswith("|"):
+            if story and isinstance(story[-1], ListFlowable):
+                story.append(Spacer(1, 5))
             add_together(make_table(lines, styles))
         elif block.startswith("```"):
             add_together([Preformatted("\n".join(lines[1:-1]), styles["code"]),

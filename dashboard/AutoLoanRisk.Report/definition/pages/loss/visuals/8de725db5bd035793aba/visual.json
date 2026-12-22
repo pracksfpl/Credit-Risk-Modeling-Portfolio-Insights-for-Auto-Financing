@@ -31,7 +31,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "Expected loss = PD x LGD x EAD. Underpriced: the lender earns less than break-even. Blank: under 100 loans.",
+                    "value": "Underpriced: the lender earns less than the break-even APR. Reprice: more than a point less.",
                     "textStyle": {
                       "fontSize": "10pt"
                     }

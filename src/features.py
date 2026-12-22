@@ -24,9 +24,7 @@ NUMERIC_FEATURES = [
     "pti_ratio", "dti_ratio", "ltv",
     "vehicle_age_years", "depreciation_rate", "months_underwater",
 ]
-CATEGORICAL_FEATURES = [
-    "employment_type", "home_ownership", "vehicle_class", "condition", "channel",
-]
+CATEGORICAL_FEATURES = ["employment_type", "home_ownership", "channel"]
 EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
 
 # The features built in this file, and the dollar amounts they are built from.
@@ -47,6 +45,8 @@ AGE_PROXIES = ["credit_history_years", "first_time_buyer"]
 #   down_payment_pct - nearly the mirror image of ltv
 #   loan_amount and projected_ltv_24m - mostly repeat PTI/income and
 #       months_underwater (high variance inflation factors)
+#   vehicle_class and condition (new or used) - depreciation_rate is calculated from
+#       the class and age of the car, so a regression cannot tell their effects apart
 
 
 def load_raw():

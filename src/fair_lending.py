@@ -39,7 +39,8 @@ def age_table(df, approve_at, review_at):
     better_outcomes = {
         "approved": df["pd"] <= approve_at,
         "not_reviewed": df["pd"] < review_at,
-        "not_repriced": ~df["underpriced"],
+        "not_repriced": ~df["reprice"],
+        "not_underpriced": ~df["underpriced"],
     }
     for name, outcome in better_outcomes.items():
         table[name] = outcome.groupby(band, observed=True).mean()

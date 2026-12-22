@@ -103,6 +103,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | break_even_apr | APR at which expected 24-month profit is zero |
 | margin | lender_apr minus break_even_apr |
 | underpriced | True if margin is negative |
+| reprice | True if margin is below -1 point |
 | risk_band | A (<3%), B (3-7%), C (7-15%), D (15-30%), E (30%+) |
 | ltv_band | under 95%, 95-110%, 110-120%, 120%+ |
 | margin_band | margin in percentage points, from "-1 or less" to "4 or more" |

@@ -3,8 +3,7 @@
 import re
 
 from src import config
-from src.results import (join_words, load_results, losses_in_redraws, money, pct,
-                         signed_pct)
+from src.results import in_redraws, join_words, load_results, money, pct, signed_pct
 from src.robustness import REDRAWS
 
 START, END = "<!-- results:start -->", "<!-- results:end -->"
@@ -17,8 +16,7 @@ def results_block(r):
         rows.append(f"| {label} | {m['auc']:.3f} | {m['ks']:.3f} | {m['brier']:.4f} |")
     p, pr = r.portfolio, r.pricing
     drivers = join_words(x.lower() for x in r.importance["label"].head(3))
-    low, high = pr["underpriced_return_interval"]
-    lead = r.redraws.loc["lead_over_score"]
+    low, high = pr["reprice_return_interval"]
     default, loss = r.vehicles["default_rate"], r.vehicles["lgd"]
     bullets = [
         f"- **Strongest predictors:** {drivers}.",
@@ -29,32 +27,30 @@ def results_block(r):
         f"of that gap. The car matters after a default: the lender expects to lose "
         f"{pct(loss['Electric'], 0)} of the balance on a typical electric car and "
         f"{pct(loss['Pickup'], 0)} on a typical pickup.",
-        f"- **Pricing:** assuming a {pct(config.COST_OF_FUNDS)} funding cost, "
-        f"{pct(pr['underpriced_share'], 0)} of 2024 loans were priced below the "
-        f"model's break-even APR and returned "
-        f"{signed_pct(pr['underpriced_return'])} a year (95% interval "
-        f"{signed_pct(low)} to {signed_pct(high)}), against "
-        f"{signed_pct(pr['priced_return'])} for the rest. "
-        f"{pct(pr['new_share_of_underpriced'], 0)} of them were for new cars.",
+        f"- **Pricing:** {pct(pr['reprice_share'], 0)} of 2024 loans carried an APR "
+        f"more than a point below the model's break-even rate (with a "
+        f"{pct(config.COST_OF_FUNDS)} funding cost). They returned "
+        f"{signed_pct(pr['reprice_return'])} a year (95% interval {signed_pct(low)} to "
+        f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for loans above "
+        f"break-even.",
         f"- **Loan-to-value:** the APR does not rise with it, although the risk does. "
         f"Loans above 120% returned {signed_pct(pr['high_ltv_return'])} a year, "
         f"against {signed_pct(pr['other_ltv_return'])} for all others.",
-        f"- **Concentration:** subprime tiers are "
-        f"{pct(p['subprime_share_of_originations'])} of dollars lent and "
-        f"{pct(p['subprime_share_of_expected_loss'])} of expected loss.",
-        f"- **Stress test:** a repeat of the 2006-09 rise in auto delinquency and the "
-        f"2022 drop in used-car prices lifts expected loss from "
-        f"{money(p['stress_base_el'])} to {money(p['stress_el'])}.",
-        f"- **Early warning:** adding six months of payment history lifts AUC "
-        f"from {r.early['origination']['auc']:.3f} to "
-        f"{r.early['early']['auc']:.3f} on loans still open.",
-        f"- **Luck check:** the underpriced loans also lost money in "
-        f"{losses_in_redraws(r)} of {REDRAWS} new random portfolios I simulated. The "
-        f"model beat the credit score in all of them, but by less than here "
-        f"({lead['average']:.3f} against {lead['here']:.3f} AUC).",
-        f"- **Look-ahead check:** with only what a lender knew in January 2024, the "
-        f"underpriced loans still returned "
-        f"{signed_pct(r.redraws.loc['known_underpriced_return', 'here'])} a year.",
+        f"- **Losses:** subprime tiers are "
+        f"{pct(p['subprime_share_of_originations'], 0)} of dollars lent and "
+        f"{pct(p['subprime_share_of_expected_loss'], 0)} of expected loss. A repeat of "
+        f"the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices "
+        f"would lift expected loss from {money(p['stress_base_el'])} to "
+        f"{money(p['stress_el'])}.",
+        f"- **Early warning:** {pct(r.early['flagged_default_rate'], 0)} of borrowers "
+        f"who paid late in the first six months went on to default, against "
+        f"{pct(r.early['clean_default_rate'], 0)} of the others.",
+        f"- **Checks:** in {REDRAWS} new random portfolios the model beat the credit "
+        f"score in {in_redraws(r, 'lead_over_score > 0')}, and the badly priced loans "
+        f"lost money in {in_redraws(r, 'reprice_return < 0')} "
+        f"({signed_pct(r.redraws.loc['reprice_return', 'average'])} a year on average). "
+        f"With only what a lender knew in January 2024, those loans still returned "
+        f"{signed_pct(r.redraws.loc['known_reprice_return', 'here'])}.",
     ]
     return "\n".join([START, "", *rows, "", *bullets, "", END])
 

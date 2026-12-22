@@ -14,16 +14,16 @@ from src.utils import load_metrics, load_table
 
 TABLES = [
     "cv_results", "deciles", "odds_ratios", "vif",
-    "importance_logistic", "importance_forest", "importance_early",
+    "importance_logistic", "importance_forest",
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
     "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "vehicle_risk",
     "linearity_check", "backtest_by_tier", "pricing_test", "return_by_margin",
     "pricing_by_condition", "pricing_by_tier_condition", "return_by_ltv",
     "return_by_tier_ltv", "funding_sensitivity", "example_pair",
-    "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
-    "benchmarks", "benchmarks_late", "depreciation_guide", "fair_lending_age",
-    "robustness_draws",
+    "stress_test", "tier_by_risk_band", "vintage_curves",
+    "benchmarks", "benchmarks_by_tier", "benchmarks_performance",
+    "depreciation_guide", "fair_lending_age", "robustness_draws",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -33,12 +33,12 @@ def pct(value, digits=1):
 
 
 def signed_pct(value, digits=1):
-    return f"{value * 100:+.{digits}f}%"
+    return f"{value * 100:+z.{digits}f}%"     # z avoids "-0.0%"
 
 
 def points(value):
     """The difference between two percentages, such as '+0.3' points."""
-    return f"{value * 100:+.1f}"
+    return f"{value * 100:+z.1f}"
 
 
 def auc_gap(value):
@@ -145,10 +145,10 @@ def redraw_rows(results):
         "default_rate_error": ("Predicted minus actual default rate (points)", points),
         "loss_ratio": ("Predicted loss as a share of actual loss", whole),
         "underpriced_share": ("Loans priced below break-even", pct),
-        "underpriced_return": ("Return on loans below break-even", signed_pct),
-        "known_underpriced_return": ("Same, with January 2024 knowledge only",
-                                     signed_pct),
         "priced_return": ("Return on loans above break-even", signed_pct),
+        "underpriced_return": ("Return on all loans below break-even", signed_pct),
+        "reprice_return": ("Return on loans more than 1 point below", signed_pct),
+        "known_reprice_return": ("Same, with January 2024 knowledge only", signed_pct),
         "high_ltv_return": ("Return above 120% loan-to-value", signed_pct),
         "other_ltv_return": ("Return up to 120% loan-to-value", signed_pct),
         "late_payer_default_rate": ("Default rate after an early late payment", whole),
@@ -163,26 +163,11 @@ def redraw_rows(results):
     return rows
 
 
-def lucky_results(results):
-    """[result, this report, average] for results outside the range of the redraws."""
-    table = results.redraws
-    typical = table["here"].between(table["lowest"], table["highest"])
-    rows = [row[:3] for name, row in redraw_rows(results).items() if not typical[name]]
-    odds = results.odds[~results.odds["typical"]]
-    return rows + [[f"Odds ratio, {row.label}", f"{row.odds_ratio:.2f}",
-                    f"{row.average:.2f}"] for row in odds.itertuples()]
-
-
-def wins_over_design(results, other):
-    """In how many redraws the final model's AUC beat another design's."""
+def in_redraws(results, condition):
+    """How often a condition such as "loss_ratio > 1" holds: "all 20" or "19 of 20"."""
     redraws = results.tables["robustness_draws"].iloc[1:]
-    return int((redraws["auc"] > redraws[other]).sum())
-
-
-def losses_in_redraws(results, column="underpriced_return"):
-    """In how many redraws the loans priced below break-even lost money."""
-    redraws = results.tables["robustness_draws"].iloc[1:]
-    return int((redraws[column] < 0).sum())
+    times, total = len(redraws.query(condition)), len(redraws)
+    return f"all {total}" if times == total else f"{times} of {total}"
 
 
 def bands_for_tier(results, tier):
@@ -203,19 +188,12 @@ def benchmark_rows(results):
             for row in results.tables["benchmarks"].itertuples()]
 
 
-def late_payment_rows(results, by_vehicle=True):
-    """Measure, simulated, published. `by_vehicle` includes the rows that compare types
-    of car. The CFPB rounds its figure, the large one."""
-    rows = []
-    for row in results.tables["benchmarks_late"].itertuples():
-        if row.unit == "percent":
-            show = partial(pct, digits=0 if row.published > 0.1 else 2)
-        elif by_vehicle:
-            show = "{:.1f} times".format
-        else:
-            continue
-        rows.append([row.measure, show(row.simulated), show(row.published)])
-    return rows
+def performance_rows(results):
+    """Measure, simulated, published and source, for what happens after booking."""
+    show = {"dollars": lambda v: f"${v:,.0f}", "times": "{:.1f} times".format,
+            "percent": lambda v: pct(v, 0 if v > 0.1 else 2)}
+    return [[row.measure, show[row.unit](row.simulated), show[row.unit](row.published),
+             row.source] for row in results.tables["benchmarks_performance"].itertuples()]
 
 
 def underpriced_grid(results):
@@ -229,13 +207,6 @@ def underpriced_grid(results):
     enough = (cells["loans"] >= MIN_LOANS).all(axis=1)
     order = [t for t in config.CREDIT_TIERS if enough.get(t, False)]
     return cells["underpriced_share"].loc[order]
-
-
-def expected_inside_interval(results):
-    """In how many margin groups the realized interval covers the expected return."""
-    table = results.tables["return_by_margin"]
-    inside = table["expected_return"].between(table["return_low"], table["return_high"])
-    return int(inside.sum()), len(table)
 
 
 def leading_vintage(results):

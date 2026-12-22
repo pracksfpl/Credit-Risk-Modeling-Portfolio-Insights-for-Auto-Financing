@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2_contingency
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import confusion_matrix, roc_curve
+from sklearn.metrics import roc_curve
 
 from src import config, finance
 from src.features import TARGET
@@ -24,7 +24,7 @@ LTV_LABELS = ["under 95%", "95-110%", "110-120%", "120%+"]
 RISK_BINS = [0, 0.03, 0.07, 0.15, 0.30, 1]
 RISK_LABELS = ["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"]
 # Percentage points between a loan's APR and its break-even APR.
-MARGIN_BINS = [-1, -0.01, 0, 0.01, 0.02, 0.04, 1]
+MARGIN_BINS = [-1, -config.REPRICE_GAP, 0, 0.01, 0.02, 0.04, 1]
 MARGIN_LABELS = ["-1 or less", "-1 to 0", "0 to 1", "1 to 2", "2 to 4", "4 or more"]
 STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
 MISSED_PAYMENTS = config.DEFAULT_DPD // 30    # behind every default
@@ -132,25 +132,26 @@ def scheduled_balance_years(df):
     return balance.sum(axis=1) / 12
 
 
-def break_even_apr(df, balance_factor):
+def break_even_apr(df, payoff_factor):
     """APR at which expected 24-month profit would be exactly zero.
 
         APR x balance = funding + servicing + expected loss + origination cost
 
-    `balance_factor` (estimated on training loans) shrinks the scheduled
-    balance for early payoffs. A defaulting loan stops paying about halfway
-    through the window on average, hence the (1 - PD / 2).
+    `payoff_factor` shrinks the scheduled balance for early payoffs. It has one value
+    for new cars and one for used cars, whose loans are paid off sooner. A defaulting
+    loan stops paying about halfway through the window on average, hence the
+    (1 - PD / 2).
     """
-    balance = (scheduled_balance_years(df) * balance_factor
-               * (1 - 0.5 * df["pd"].to_numpy()))
-    costs = df["expected_loss"].to_numpy() + config.ORIGINATION_COST
+    balance = (scheduled_balance_years(df) * df["condition"].map(payoff_factor)
+               * (1 - 0.5 * df["pd"]))
+    costs = df["expected_loss"] + config.ORIGINATION_COST
     return config.COST_OF_FUNDS + config.SERVICING_COST + costs / balance
 
 
 def score_loans(df, payments, recoveries):
     """Add expected loss, profit, break-even APR and risk band to every loan.
 
-    Also returns the loss model and the balance factor, which the report quotes.
+    Also returns the loss model and the payoff factors, which the report quotes.
     """
     loss_model = fit_loss_model(df, recoveries)
     df = df.join(expected_loss(df, df["pd"], loss_model))
@@ -158,16 +159,18 @@ def score_loans(df, payments, recoveries):
                   left_on="loan_id", right_index=True, validate="one_to_one")
     # Training loans that never defaulted show how fast balances really pay down.
     good = df[(df["vintage"] < config.TEST_VINTAGE) & (df[TARGET] == 0)]
-    balance_factor = (good["avg_balance_years"].sum()
-                      / scheduled_balance_years(good).sum())
-    df["break_even_apr"] = break_even_apr(df, balance_factor)
+    balances = (good.assign(scheduled=scheduled_balance_years(good))
+                .groupby("condition")[["avg_balance_years", "scheduled"]].sum())
+    payoff_factor = balances["avg_balance_years"] / balances["scheduled"]
+    df["break_even_apr"] = break_even_apr(df, payoff_factor)
     df["margin"] = df["lender_apr"] - df["break_even_apr"]
     df["underpriced"] = df["margin"] < 0
+    df["reprice"] = df["margin"] < -config.REPRICE_GAP
     df["risk_band"] = pd.cut(df["pd"], RISK_BINS, labels=RISK_LABELS)
     df["ltv_band"] = pd.cut(df["ltv"], LTV_BINS, labels=LTV_LABELS)
     df["margin_band"] = pd.cut(df["margin"], MARGIN_BINS, labels=MARGIN_LABELS,
                                right=False)
-    return df, loss_model, balance_factor
+    return df, loss_model, payoff_factor
 
 
 # ---------------------------------------------------------------------------
@@ -235,21 +238,21 @@ def funding_sensitivity(df, rates=(0.025, 0.035, 0.045, 0.055)):
 def example_pair(df):
     """Two prime new-car loans that look alike to the lender but not to the model.
 
-    One is low risk. The other is high risk and priced below break-even. Of all such
-    pairs, take the one with the closest credit scores and APRs.
+    One is low risk. The other is high risk and priced more than a point below
+    break-even. Of all such pairs, take the one with the closest credit scores and APRs.
     """
     prime = df[(df["credit_tier"] == "Prime") & (df["condition"] == "New")
                & (df["apr"] > 0)]
     low = prime[prime["risk_band"] == "A (<3%)"]
-    high = prime[(prime["risk_band"] == "C (7-15%)") & prime["underpriced"]]
+    high = prime[(prime["risk_band"] == "C (7-15%)") & prime["reprice"]]
     pairs = low.merge(high, how="cross", suffixes=("_low", "_high"))
     distance = sum((pairs[f"{c}_low"] - pairs[f"{c}_high"]).abs() / prime[c].std()
                    for c in ("credit_score", "apr"))
     closest = pairs.loc[distance.idxmin(), ["loan_id_low", "loan_id_high"]]
     return df.set_index("loan_id", drop=False).loc[closest, [
         "loan_id", "credit_score", "vehicle_class", "loan_amount", "term_months", "ltv",
-        "dti_ratio", "apr", "pd", "lgd", "ead", "expected_loss", "break_even_apr",
-        TARGET]]
+        "pti_ratio", "dti_ratio", "apr", "pd", "lgd", "ead", "expected_loss",
+        "break_even_apr", TARGET]]
 
 
 def ks_threshold(y, p):
@@ -398,12 +401,12 @@ def save_segment_tables(df, payments):
     save_table(vehicle_risk(df), "vehicle_risk")
 
 
-def analyze_pricing(df, test, balance_factor):
+def analyze_pricing(df, test, payoff_factor):
     """Compare every APR with the loan's break-even APR."""
-    side = np.where(test["underpriced"], "Priced below break-even",
-                    "Priced above break-even")
-    table = return_table(test.assign(group=side), ["group"])
-    save_table(table, "pricing_test")
+    names = ["Above break-even", "Up to 1 point below", "More than 1 point below"]
+    group = pd.Categorical(np.select([test["reprice"], test["underpriced"]],
+                                     [names[2], names[1]], names[0]), names)
+    save_table(return_table(test.assign(group=group), ["group"]), "pricing_test")
     save_table(return_table(test, ["margin_band"]), "return_by_margin")
     save_table(return_table(test, ["condition"]), "pricing_by_condition")
     save_table(return_table(test, ["credit_tier", "condition"]),
@@ -416,41 +419,45 @@ def analyze_pricing(df, test, balance_factor):
     save_table(return_table(df, ["credit_tier", "ltv_band"]), "return_by_tier_ltv")
     high_ltv = df["ltv"] > LTV_BINS[-2]
 
-    above, below = table.iloc[0], table.iloc[1]
-    underpriced = test[test["underpriced"]]
+    underpriced, reprice = test[test["underpriced"]], test[test["reprice"]]
+    below, far_below = return_summary(underpriced), return_summary(reprice)
+    priced_return = annual_return(test[~test["underpriced"]])
     shortfall = -underpriced["margin"] * underpriced["avg_balance_years"]
     new = underpriced["condition"] == "New"
     save_metrics("pricing", {
-        "balance_factor": balance_factor,
+        "payoff_factor": payoff_factor.to_dict(),
         "underpriced_share": test["underpriced"].mean(),
         "underpriced_return": below["annual_return"],
         "underpriced_return_interval": [below["return_low"], below["return_high"]],
-        "priced_return": above["annual_return"],
+        "priced_return": priced_return,
+        "reprice_loans": len(reprice),
+        "reprice_share": len(reprice) / len(test),
+        "reprice_return": far_below["annual_return"],
+        "reprice_return_interval": [far_below["return_low"], far_below["return_high"]],
+        "reprice_share_of_shortfall": (shortfall[underpriced["reprice"]].sum()
+                                       / shortfall.sum()),
         "shortfall": shortfall.sum(),
         "new_share_of_underpriced": new.mean(),
-        "new_share_of_shortfall": shortfall[new].sum() / shortfall.sum(),
         "high_ltv_loans": int(high_ltv.sum()),
         "high_ltv_return": annual_return(df[high_ltv]),
         "other_ltv_return": annual_return(df[~high_ltv]),
-        "promo_loans": int((df["apr"] == 0).sum()),
     })
     print(f"  {test['underpriced'].mean():.1%} of 2024 loans underpriced: they returned "
-          f"{below['annual_return']:+.1%} a year, the rest {above['annual_return']:+.1%}")
+          f"{below['annual_return']:+.1%} a year, the rest {priced_return:+.1%}")
+    print(f"  {len(reprice) / len(test):.1%} by more than a point: "
+          f"{far_below['annual_return']:+.1%} a year")
 
 
 def analyze_cutoffs(train, test):
     """Choose cutoffs on the training vintages, then apply them to the test one."""
     cutoffs = np.round(np.arange(0.02, 0.805, 0.01), 2)
     train_curve, test_curve = cutoff_curve(train, cutoffs), cutoff_curve(test, cutoffs)
-    save_table(train_curve, "cutoff_train")
-    save_table(test_curve, "cutoff_test")
     best = float(train_curve.loc[train_curve["profit"].idxmax(), "cutoff"])
     at_best = test_curve.set_index("cutoff").loc[best]
 
     flag_cutoff = ks_threshold(train[TARGET], train["pd"])
     flagged = test["pd"] >= flag_cutoff
-    true_neg, false_pos, false_neg, true_pos = confusion_matrix(
-        test[TARGET], flagged).ravel()
+    defaulted = test[TARGET] == 1
     save_metrics("cutoff", {
         "best_cutoff": best,
         "test_approval_rate": at_best["approval_rate"],
@@ -458,10 +465,8 @@ def analyze_cutoffs(train, test):
         "test_profit_approve_all": test["profit"].sum(),
         "flag_cutoff": flag_cutoff,
         "flag_rate": flagged.mean(),
-        "true_positives": true_pos, "false_positives": false_pos,
-        "false_negatives": false_neg, "true_negatives": true_neg,
-        "recall": true_pos / (true_pos + false_neg),
-        "precision": true_pos / (true_pos + false_pos),
+        "recall": flagged[defaulted].mean(),
+        "precision": defaulted[flagged].mean(),
     })
     print(f"  best cutoff PD <= {best:.0%}, approval {at_best['approval_rate']:.1%}")
 
@@ -493,8 +498,6 @@ def analyze_losses(df, test, recoveries, loss_model):
         "profit": df["profit"].sum(),
         "annual_return": annual_return(df),
         "avg_lgd": loss_given_default(recoveries).mean(),
-        "avg_ltv": df["ltv"].mean(),
-        "avg_ltv_of_defaults": df.loc[df[TARGET] == 1, "ltv"].mean(),
         "lgd_per_10pt_ltv": lgd_line.coef_[0] / 10,
         "payments_before_default": default_month - MISSED_PAYMENTS,
         "subprime_share_of_originations": subprime["loan_amount"].sum() / total,
@@ -523,13 +526,13 @@ def main():
     payments = pd.read_csv(config.RAW_DIR / "payments.csv")
     recoveries = pd.read_csv(config.RAW_DIR / "recoveries.csv")
 
-    df, loss_model, balance_factor = score_loans(df, payments, recoveries)
+    df, loss_model, payoff_factor = score_loans(df, payments, recoveries)
     train = df[df["vintage"] < config.TEST_VINTAGE]
     test = df[df["vintage"] == config.TEST_VINTAGE]
 
     save_segment_tables(df, payments)
     analyze_losses(df, test, recoveries, loss_model)
-    analyze_pricing(df, test, balance_factor)
+    analyze_pricing(df, test, payoff_factor)
     analyze_cutoffs(train, test)
     df.to_csv(config.PROCESSED_DIR / "loan_portfolio.csv", index=False)
 

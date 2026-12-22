@@ -41,6 +41,7 @@ def measure(name, loans, everything):
         "Annual Return": loans["Profit Amount"].sum() / loans["Balance Years"].sum(),
         "Average APR": loans["APR"].mean(),
         "Underpriced Share": loans["Underpriced"].mean(),
+        "Reprice Share": loans["Reprice"].mean(),
         "Share of Originations": lent / everything["Loan Amount"].sum(),
         "Share of Expected Loss": expected / everything["Expected Loss Amount"].sum(),
     }[name]

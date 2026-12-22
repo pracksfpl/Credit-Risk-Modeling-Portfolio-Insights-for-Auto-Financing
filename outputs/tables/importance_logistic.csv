@@ -1,20 +1,18 @@
 feature,label,importance,lowest,highest
-credit_score,Credit score,0.110441,0.0973509,0.133429
-dti_ratio,Debt-to-income,0.0123934,0.00949432,0.0157042
-ltv,Loan-to-value,0.00867054,0.00202921,0.0112998
-pti_ratio,Payment-to-income,0.00578023,0.00391048,0.00735358
-num_delinquencies_2y,"Delinquencies, last 2 years",0.00251565,-5.79962e-05,0.00374439
-employment_type,Employment type,0.00166588,-0.000221011,0.0030404
-employment_length_years,Years at job,0.00126564,0.000657035,0.00315248
-months_underwater,Months underwater,0.0010759,-0.000261836,0.00303578
-log_income,Annual income (log),0.000932112,-0.000144991,0.00240684
-revolving_utilization,Card utilization,0.000885598,-0.000654163,0.00310706
-recent_inquiries,Recent credit inquiries,0.000455128,-0.000210306,0.000976205
-term_months,Loan term,0.000440227,-0.000749687,0.00213417
-num_open_accounts,Open accounts,0.000396015,-0.000279498,0.00149511
-vehicle_class,Vehicle class,-3.59806e-05,-0.00206142,0.00123293
-vehicle_age_years,Vehicle age,-4.0866e-05,-0.000597873,0.000393383
-home_ownership,Home ownership,-0.000173057,-0.000483586,9.98391e-05
-depreciation_rate,Depreciation rate,-0.000209308,-0.00137215,0.000243925
-channel,Dealer vs. direct,-0.0002335,-0.00108116,0.000197152
-condition,New vs. used,-0.000393157,-0.00246526,0.000260578
+credit_score,Credit score,0.104526,0.0840703,0.124505
+dti_ratio,Debt-to-income,0.0176209,0.015402,0.0242678
+pti_ratio,Payment-to-income,0.011517,0.00933424,0.0139259
+ltv,Loan-to-value,0.00713901,0.00361349,0.0144484
+employment_type,Employment type,0.00490547,-0.00106648,0.00823984
+employment_length_years,Years at job,0.00314789,0.000630579,0.00592064
+term_months,Loan term,0.00231622,0.00019943,0.00501357
+num_delinquencies_2y,"Delinquencies, last 2 years",0.00194613,-0.00144655,0.00420107
+revolving_utilization,Card utilization,0.00116753,-0.000170521,0.00246344
+home_ownership,Home ownership,0.000944195,-0.00164482,0.00333068
+recent_inquiries,Recent credit inquiries,0.000510814,-0.000110161,0.00148452
+months_underwater,Months underwater,0.000310819,-0.00119373,0.00141143
+vehicle_age_years,Vehicle age,4.98964e-05,-0.000267669,0.000413105
+depreciation_rate,Depreciation rate,5.91557e-06,-0.000179395,0.000276353
+log_income,Annual income (log),4.75054e-06,-0.000420703,0.000339031
+channel,Dealer vs. direct,-5.71465e-05,-0.000911681,0.000438522
+num_open_accounts,Open accounts,-0.000113126,-0.00175783,0.000491338

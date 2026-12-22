@@ -190,7 +190,6 @@ def main():
     save_metrics("training", {
         "champion": champion,
         "champion_name": MODEL_NAMES[champion],
-        "early_champion": early_champion,
         "early_champion_name": MODEL_NAMES[early_champion],
         "train_loans": len(train),
         "train_default_rate": train[TARGET].mean(),

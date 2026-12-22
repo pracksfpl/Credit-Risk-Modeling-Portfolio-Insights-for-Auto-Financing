@@ -78,20 +78,6 @@
                       "Entity": "Loans"
                     }
                   },
-                  "Property": "Originations"
-                }
-              },
-              "queryRef": "Loans.Originations",
-              "nativeQueryRef": "Originations"
-            },
-            {
-              "field": {
-                "Measure": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "Loans"
-                    }
-                  },
                   "Property": "Average APR"
                 }
               },
@@ -181,6 +167,20 @@
               },
               "queryRef": "Loans.Underpriced Share",
               "nativeQueryRef": "Underpriced Share"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Reprice Share"
+                }
+              },
+              "queryRef": "Loans.Reprice Share",
+              "nativeQueryRef": "Reprice Share"
             }
           ]
         }

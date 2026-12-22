@@ -11,8 +11,9 @@ Five tables are written to data/raw/:
 The data is simulated, not real. The idea is to build in the relationships a
 lender would expect (weak credit, stretched budgets, negative equity and income
 shocks all raise delinquency) with enough randomness that no model can be
-close to perfect. Credit mix, loan sizes, rates, terms and late payments were
-tuned to published US figures; src/benchmarks.py shows the comparison.
+close to perfect. Credit mix, loan sizes, rates, terms, late payments, early
+payoffs and recoveries were tuned to published US figures; src/benchmarks.py shows
+the comparison.
 """
 
 import numpy as np
@@ -53,6 +54,10 @@ VEHICLE_MIX = {
     "Luxury":   (0.090, 0.08),
     "Electric": (0.045, 0.02),
 }
+
+# Chance each month that a loan with no missed payment is paid off early. A Federal
+# Reserve study finds that this is about half as likely for new cars as for used ones.
+PAYOFF_RATE = {"New": 0.010, "Used": 0.020}
 
 # Underwriting limits, as shares of gross monthly income.
 MAX_PTI = 0.20
@@ -361,8 +366,7 @@ def simulate_payments(borrowers, vehicles, loans, rng):
     shock_rate = lookup(borrowers["employment_type"], {
         "Salaried": 0.0040, "Hourly": 0.0065, "Self-Employed": 0.0065,
         "Gig/Contract": 0.0095, "Retired": 0.0025})
-    # Borrowers with strong credit refinance or sell a little more often.
-    payoff_rate = 0.007 + 0.004 * (borrowers["credit_score"].to_numpy() > 740)
+    payoff_rate = lookup(vehicles["condition"], PAYOFF_RATE)
 
     state = np.zeros(n, dtype=int)
     shocked = np.zeros(n, dtype=bool)
@@ -380,10 +384,10 @@ def simulate_payments(borrowers, vehicles, loans, rng):
         underwater = np.clip(scheduled / value - 1, 0, 0.5)
 
         seasoning = -1.1 * np.exp(-month / 4) - 0.012 * max(month - 15, 0)
-        p_miss = sigmoid(-4.55 + 0.62 * z + lookup(year, VINTAGE_RISK_SHIFT)
+        p_miss = sigmoid(-4.30 + 0.62 * z + lookup(year, VINTAGE_RISK_SHIFT)
                          + seasoning + 1.9 * shocked + 0.5 * underwater)
-        p_roll_30 = sigmoid(-2.15 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
-        p_roll_60 = sigmoid(-1.00 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
+        p_roll_30 = sigmoid(-2.25 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
+        p_roll_60 = sigmoid(-1.50 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
         new = next_state(state, p_miss, p_roll_30, p_roll_60, rng)
 
         # Borrowers who are current sometimes pay off the whole loan early.
@@ -417,10 +421,10 @@ def make_recoveries(payments, rng):
     """What the lender gets back after repossessing a defaulted vehicle."""
     defaults = payments[payments["days_past_due"] >= config.DEFAULT_DPD]
     n = len(defaults)
-    # Repossessed cars sell wholesale, well below the guide's retail value.
-    auction_ratio = np.clip(rng.normal(0.68, 0.10, n), 0.35, 0.95)
-    # About 8% of vehicles are never recovered (hidden, wrecked, stolen).
-    lost = rng.random(n) < 0.08
+    # Repossessed cars sell at auction, well below the guide's retail value.
+    auction_ratio = np.clip(rng.normal(0.58, 0.10, n), 0.30, 0.95)
+    # About 12% of vehicles are never recovered (hidden, wrecked, stolen).
+    lost = rng.random(n) < 0.12
     proceeds = np.where(lost, 0.0, defaults["vehicle_value"].to_numpy() * auction_ratio)
     return pd.DataFrame({
         "loan_id": defaults["loan_id"].to_numpy(),

@@ -1,10 +1,8 @@
 """Compare the simulation with published US figures.
 
-The published numbers were copied by hand from Experian's "State of the Automotive
-Finance Market" for the fourth quarter of 2024 (loans only, no leases), the New York
-Fed's household debt report for the same quarter, a 2021 study of subprime auto loans
-by the Consumer Financial Protection Bureau (CFPB) and iSeeCars' 2025 depreciation
-study. The report lists the links.
+I copied the published numbers by hand. Most come from Experian's "State of the
+Automotive Finance Market" for the fourth quarter of 2024 (loans only, no leases). The
+report lists the links to every source.
 """
 
 import pandas as pd
@@ -26,17 +24,32 @@ EXPERIAN = {
     "Near prime share": ("percent", 0.1088, 0.1875),
     "Subprime and deep subprime share": ("percent", 0.0568, 0.2167),
 }
-# measure: (unit, published rate). From Experian (the first five), the New York Fed
-# (90+ days) and the CFPB (last row). Experian's rates by type of car do not average to
-# its overall rate, so only the ratios between them are compared.
-LATE_PAYMENTS = {
-    "30 days late in a typical month": ("percent", 0.0317),
-    "60 days late in a typical month": ("percent", 0.0099),
-    "60 days late, used cars / new cars": ("times", 0.0176 / 0.0088),
-    "60 days late, compacts and sedans / SUVs": ("times", 0.0199 / 0.0113),
-    "60 days late, pickups / SUVs": ("times", 0.0102 / 0.0113),
-    "Reaching 90+ days late, per year": ("percent", 0.0296),
-    "Ever 60+ days late, credit score up to 620": ("percent", 0.27),
+# Experian's average loan by credit tier, (new cars, used cars).
+LOAN_BY_TIER = {
+    "Deep Subprime": (34_323, 20_199),
+    "Subprime": (38_688, 22_051),
+    "Near Prime": (43_405, 25_187),
+    "Prime": (43_695, 27_681),
+    "Super Prime": (39_889, 28_712),
+}
+# What happens after a loan is made. measure: (unit, published, source), where the source
+# is a key of REFERENCES in src/report.py. Experian's rates by type of car do not average
+# to its overall rate, so only the ratios between them are compared.
+PERFORMANCE = {
+    "30 days late in a typical month": ("percent", 0.0317, "experian"),
+    "60 days late in a typical month": ("percent", 0.0099, "experian"),
+    "60 days late, used cars / new cars": ("times", 0.0176 / 0.0088, "experian"),
+    "60 days late, compacts and sedans / SUVs":
+        ("times", 0.0199 / 0.0113, "experian"),
+    "60 days late, pickups / SUVs": ("times", 0.0102 / 0.0113, "experian"),
+    "Reaching 90+ days late, per year": ("percent", 0.0296, "new york fed"),
+    "Ever 60+ days late, credit score up to 620": ("percent", 0.27, "cfpb"),
+    "Paid off early, first 12 months": ("percent", 0.15, "prepayments"),
+    "Paid off early, months 13-24 of 72-month loans":
+        ("percent", 0.182, "prepayments"),
+    "Recovered after a default, credit score above 660": ("percent", 0.4938, "kbra"),
+    "Recovered after a default, credit score up to 600": ("percent", 0.3614, "kbra"),
+    "Average debt left after the car is sold": ("dollars", 11_340, "repossessions"),
 }
 # Share of value lost in the first five years, from iSeeCars. It has no figure for
 # compacts, sedans or luxury cars.
@@ -64,7 +77,7 @@ def loan_measures(df):
 
 
 def late_measures(df, payments):
-    """The late-payment measures for the simulated loans."""
+    """How often the simulated borrowers fall behind."""
     worst = payments.groupby("loan_id")["days_past_due"].max()
     low_scores = df.loc[df["credit_score"] <= 620, "loan_id"]
     still_open = payments[payments["days_past_due"] < config.DEFAULT_DPD].merge(
@@ -79,9 +92,40 @@ def late_measures(df, payments):
         "60 days late, used cars / new cars": condition["Used"] / condition["New"],
         "60 days late, compacts and sedans / SUVs": body["Car"] / body["SUV"],
         "60 days late, pickups / SUVs": body["Pickup"] / body["SUV"],
-        "Reaching 90+ days late, per year":
-            df[TARGET].mean() * 12 / config.PERFORMANCE_MONTHS,
+        "Reaching 90+ days late, per year": df[TARGET].sum() / (len(still_open) / 12),
         "Ever 60+ days late, credit score up to 620": (worst[low_scores] >= 60).mean(),
+    }
+
+
+def payoff_measures(df, payments):
+    """Share of loans paid off early, in year 1 and in year 2 of those still open."""
+    last = payments.groupby("loan_id").agg(month=("month_on_book", "max"),
+                                           paid_off=("paid_off", "max"))
+    last = df.set_index("loan_id")[["term_months"]].join(last)
+    still_open = last[(last["month"] > 12) & (last["term_months"] == 72)]
+    return {
+        "Paid off early, first 12 months":
+            ((last["paid_off"] == 1) & (last["month"] <= 12)).mean(),
+        "Paid off early, months 13-24 of 72-month loans": still_open["paid_off"].mean(),
+    }
+
+
+def recovery_measures(df, recoveries):
+    """Share of the balance a default gives back after fees, and the debt that is left."""
+    data = recoveries.merge(df[["loan_id", "credit_score"]], on="loan_id")
+    data["kept"] = data["auction_proceeds"] - data["collection_costs"]
+
+    def recovered(group):
+        return group["kept"].sum() / group["balance_at_default"].sum()
+
+    debt_left = data["balance_at_default"] - data["kept"]
+    return {
+        "Recovered after a default, credit score above 660":
+            recovered(data[data["credit_score"] > 660]),
+        "Recovered after a default, credit score up to 600":
+            recovered(data[data["credit_score"] <= 600]),
+        "Average debt left after the car is sold":
+            debt_left[(data["auction_proceeds"] > 0) & (debt_left > 0)].mean(),
     }
 
 
@@ -94,12 +138,22 @@ def compare_loans(df):
         for name, (unit, published_new, published_used) in EXPERIAN.items()])
 
 
-def compare_late_payments(df, payments):
-    simulated = late_measures(df, payments)
+def compare_loan_by_tier(df):
+    simulated = df.groupby(["credit_tier", "condition"])["loan_amount"].agg(
+        loans="size", simulated="mean").reset_index()
+    published = pd.DataFrame(LOAN_BY_TIER, index=["New", "Used"]).unstack()
+    published = published.rename_axis(["credit_tier", "condition"]).reset_index(
+        name="published")
+    return published.merge(simulated, on=["credit_tier", "condition"])
+
+
+def compare_performance(df, payments, recoveries):
+    simulated = {**late_measures(df, payments), **payoff_measures(df, payments),
+                 **recovery_measures(df, recoveries)}
     return pd.DataFrame([
         {"measure": name, "unit": unit, "simulated": simulated[name],
-         "published": published}
-        for name, (unit, published) in LATE_PAYMENTS.items()])
+         "published": published, "source": source}
+        for name, (unit, published, source) in PERFORMANCE.items()])
 
 
 def depreciation_guide(df):
@@ -122,12 +176,15 @@ def depreciation_guide(df):
 
 
 def main():
-    df = load_processed("model_dataset")
-    # Loan sizes and rates change by year. Experian's late payments cover loans made in
-    # any year, so those are compared with all of mine.
+    df, raw = load_processed("model_dataset"), load_raw()
+    # Loan sizes and rates change by year, so those compare the same year. What happens
+    # after a loan is made is compared for all my loans.
+    latest = df[df["vintage"] == config.TEST_VINTAGE]
     tables = {
-        "benchmarks": compare_loans(df[df["vintage"] == config.TEST_VINTAGE]),
-        "benchmarks_late": compare_late_payments(df, load_raw()["payments"]),
+        "benchmarks": compare_loans(latest),
+        "benchmarks_by_tier": compare_loan_by_tier(latest),
+        "benchmarks_performance": compare_performance(df, raw["payments"],
+                                                      raw["recoveries"]),
         "depreciation_guide": depreciation_guide(df),
     }
     for name, table in tables.items():

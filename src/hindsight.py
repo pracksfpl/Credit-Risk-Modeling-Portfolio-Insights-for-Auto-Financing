@@ -47,19 +47,22 @@ def results_without_hindsight(logistic, train, test, payments, recoveries):
 
     columns = NUMERIC_FEATURES + CATEGORICAL_FEATURES
     model = clone(logistic).fit(train[columns], known)
-    default_rate, balance_factor = rates_from_history(known_payments)
+    default_rate, _ = rates_from_history(known_payments)
+    condition = known_payments["loan_id"].map(train.set_index("loan_id")["condition"])
+    payoff_factor = {name: rates_from_history(group)[1]
+                     for name, group in known_payments.groupby(condition)}
     # Many young loans that will default have not done so yet, so the
     # probabilities come out too low. Scale them up to the 24-month rate.
     scale = (default_rate / (1 - default_rate)) / (known.mean() / (1 - known.mean()))
     test = test.assign(pd=multiply_odds(model.predict_proba(test[columns])[:, 1], scale))
     loss_model = fit_loss_model(train, known_recoveries)
     test["expected_loss"] = expected_loss(test, test["pd"], loss_model)["expected_loss"]
-    below = test["lender_apr"] < break_even_apr(test, balance_factor)
+    margin = test["lender_apr"] - break_even_apr(test, payoff_factor)
+    reprice = margin < -config.REPRICE_GAP
     return {
         "known_defaults": known.sum(),
         "known_auc": roc_auc_score(test[TARGET], test["pd"]),
         "known_loss_ratio": test["expected_loss"].sum() / test["net_loss"].sum(),
-        "known_underpriced_share": below.mean(),
-        "known_underpriced_return": annual_return(test[below]),
-        "known_priced_return": annual_return(test[~below]),
+        "known_reprice_share": reprice.mean(),
+        "known_reprice_return": annual_return(test[reprice]),
     }

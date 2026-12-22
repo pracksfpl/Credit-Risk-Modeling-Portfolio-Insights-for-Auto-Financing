@@ -70,6 +70,7 @@ def one_draw(seed, logistic, forest):
         "underpriced_share": test["underpriced"].mean(),
         "underpriced_return": annual_return(below),
         "priced_return": annual_return(above),
+        "reprice_return": annual_return(test[test["reprice"]]),
         "high_ltv_return": annual_return(loans[high_ltv]),
         "other_ltv_return": annual_return(loans[~high_ltv]),
         "late_payer_default_rate": test.loc[paid_late, TARGET].mean(),
@@ -95,9 +96,9 @@ def main():
 
     redraws = draws.iloc[1:]
     print(f"  {REDRAWS} new portfolios: AUC {redraws['auc'].min():.3f} to "
-          f"{redraws['auc'].max():.3f}, underpriced loans returned "
-          f"{redraws['underpriced_return'].min():+.1%} to "
-          f"{redraws['underpriced_return'].max():+.1%} a year")
+          f"{redraws['auc'].max():.3f}, loans more than a point below break-even "
+          f"returned {redraws['reprice_return'].min():+.1%} to "
+          f"{redraws['reprice_return'].max():+.1%} a year")
 
 
 if __name__ == "__main__":

@@ -40,7 +40,7 @@ EARLY_WINDOW = 6
 
 # ---------------------------------------------------------------------------
 # Vehicle depreciation (a simple "residual value guide")
-# yearly_loss = share of its value a car loses in each of years 2 to 7. Section 3 of
+# yearly_loss = share of its value a car loses in each of years 2 to 7. Appendix A of
 # the report has the published figures behind these numbers.
 # ---------------------------------------------------------------------------
 DEPRECIATION = {
@@ -63,6 +63,9 @@ COST_OF_FUNDS = 0.035        # annual rate the lender pays for deposits and debt
 SERVICING_COST = 0.0075      # annual cost to service a loan, as % of balance
 ORIGINATION_COST = 350       # one-time cost to book a loan ($)
 REPO_COSTS = 900             # repossession + auction fees per default ($)
+
+# Reprice a loan when its APR is more than this far below break-even (1 point).
+REPRICE_GAP = 0.01
 
 # Stress scenario, sized on two real shocks (section 8 of the report has the sources)
 STRESS_ODDS_MULTIPLIER = 1.35    # rise in auto delinquency, end of 2006 to early 2009

@@ -1,8 +1,0 @@
-measure,unit,simulated,published
-30 days late in a typical month,percent,0.0249023,0.0317
-60 days late in a typical month,percent,0.00702912,0.0099
-"60 days late, used cars / new cars",times,1.90117,2
-"60 days late, compacts and sedans / SUVs",times,1.59794,1.76106
-"60 days late, pickups / SUVs",times,0.823498,0.902655
-"Reaching 90+ days late, per year",percent,0.0294,0.0296
-"Ever 60+ days late, credit score up to 620",percent,0.231288,0.27

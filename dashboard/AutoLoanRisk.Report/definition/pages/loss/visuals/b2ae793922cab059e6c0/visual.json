@@ -249,7 +249,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Return per year: credit tier x risk band'"
+                  "Value": "'Return per year: credit tier x risk band (blank: under 100 loans)'"
                 }
               }
             }

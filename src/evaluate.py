@@ -12,7 +12,7 @@ from sklearn.metrics import (average_precision_score, brier_score_loss,
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 from src import config
-from src.features import CATEGORICAL_FEATURES, EARLY_FEATURES, NUMERIC_FEATURES, TARGET
+from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
 from src.train import MODEL_NAMES, make_folds, make_pipeline, split_by_vintage
 from src.utils import (bootstrap_interval, load_metrics, load_processed,
                        margin_of_error, save_metrics, save_table)
@@ -34,12 +34,7 @@ FEATURE_LABELS = {
     "months_underwater": "Months underwater",
     "employment_type": "Employment type",
     "home_ownership": "Home ownership",
-    "vehicle_class": "Vehicle class",
-    "condition": "New vs. used",
     "channel": "Dealer vs. direct",
-    "early_late_months": "Late months in months 1-6",
-    "early_max_dpd": "Worst delinquency in months 1-6",
-    "early_paid_ratio": "Share of payments made in months 1-6",
 }
 
 
@@ -217,16 +212,12 @@ def evaluate_origination(df, champion):
     }
 
 
-def evaluate_early_warning(df, champion):
+def evaluate_early_warning(df):
     """Compare with the origination score on the same still-open loans."""
-    train, test = split_by_vintage(df[df["open_after_early_window"] == 1])
+    _, test = split_by_vintage(df[df["open_after_early_window"] == 1])
     y = test[TARGET].to_numpy()
     before = score_metrics(y, test["pd"])
     after = score_metrics(y, test["pd_early"])
-
-    model = joblib.load(config.MODEL_DIR / f"early_{champion}.joblib")
-    columns = NUMERIC_FEATURES + EARLY_FEATURES + CATEGORICAL_FEATURES
-    save_table(importance_table(model, train, test, columns), "importance_early")
 
     # Simple rule a collections team could use: any late payment in months 1-6.
     late = test["early_late_months"] > 0
@@ -236,7 +227,6 @@ def evaluate_early_warning(df, champion):
         "origination": before,
         "early": after,
         "auc_gain": list(auc_interval(test, "pd_early", minus="pd")),
-        "flagged_loans": int(late.sum()),
         "flagged_share": late.mean(),
         "flagged_default_rate": test.loc[late, TARGET].mean(),
         "clean_default_rate": test.loc[~late, TARGET].mean(),
@@ -251,7 +241,7 @@ def main():
 
     results = evaluate_origination(df, training["champion"])
     save_metrics("test", results)
-    early = evaluate_early_warning(df, training["early_champion"])
+    early = evaluate_early_warning(df)
     save_metrics("early_warning", early)
 
     for name, values in results["models"].items():

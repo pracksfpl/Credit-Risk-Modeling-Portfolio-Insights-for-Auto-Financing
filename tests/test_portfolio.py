@@ -110,11 +110,15 @@ def test_profit_on_a_default():
 
 
 def test_break_even_apr_covers_every_cost():
-    loan = pd.DataFrame({"loan_amount": [20_000.0], "apr": [0.07],
-                         "term_months": [60], "pd": [0.0], "expected_loss": [0.0]})
-    riskless = break_even_apr(loan, 1.0)[0]
+    loan = pd.DataFrame({"loan_amount": [20_000.0], "apr": [0.07], "term_months": [60],
+                         "condition": ["Used"], "pd": [0.0], "expected_loss": [0.0]})
+    no_payoffs, payoffs = {"Used": 1.0}, {"Used": 0.8}
+    riskless = break_even_apr(loan, no_payoffs)[0]
     assert riskless > CARRY                       # origination cost is included
-    risky = break_even_apr(loan.assign(pd=0.2, expected_loss=1_500.0), 1.0)[0]
+    # Early payoffs leave less balance to earn that cost back on.
+    assert break_even_apr(loan, payoffs)[0] - CARRY == pytest.approx(
+        (riskless - CARRY) / 0.8)
+    risky = break_even_apr(loan.assign(pd=0.2, expected_loss=1_500.0), no_payoffs)[0]
     assert risky > riskless
 
 
