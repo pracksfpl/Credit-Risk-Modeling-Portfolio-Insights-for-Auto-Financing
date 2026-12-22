@@ -1,22 +1,20 @@
 feature,label,importance,std
-credit_score,Credit score,0.0708443,0.0106152
-dti_ratio,Debt-to-income,0.00777126,0.00188213
-pti_ratio,Payment-to-income,0.00565179,0.00323403
-revolving_utilization,Card utilization,0.00472676,0.00325423
-num_delinquencies_2y,"Delinquencies, last 2 years",0.00385641,0.0033824
-employment_type,Employment type,0.00338661,0.00117943
-ltv,Loan-to-value,0.00233488,0.00255292
-months_underwater,Months underwater,0.00201727,0.00112944
-log_income,Annual income (log),0.00097973,0.00197536
-home_ownership,Home ownership,0.000889901,0.000863555
-channel,Dealer vs. direct,0.000111256,0.000190172
-depreciation_rate,Depreciation rate,5.86716e-05,0.000396012
-employment_length_years,Years at job,1.98927e-05,0.000560259
-first_time_buyer,First-time buyer,-2.2625e-05,0.00010855
-vehicle_age_years,Vehicle age,-8.21115e-05,0.000479582
-condition,New vs. used,-0.000136996,0.000293893
-num_open_accounts,Open accounts,-0.00013714,0.000517542
-vehicle_class,Vehicle class,-0.000261434,0.000236326
-credit_history_years,Credit history length,-0.00030932,0.000873891
-recent_inquiries,Recent credit inquiries,-0.000343306,0.000849315
-term_months,Loan term,-0.000388556,0.000266202
+credit_score,Credit score,0.0601356,0.00726585
+revolving_utilization,Card utilization,0.00977813,0.00367776
+dti_ratio,Debt-to-income,0.00609969,0.00291766
+pti_ratio,Payment-to-income,0.0048716,0.00221019
+num_delinquencies_2y,"Delinquencies, last 2 years",0.00485185,0.00284013
+log_income,Annual income (log),0.00473585,0.00209667
+months_underwater,Months underwater,0.00171785,0.00205422
+recent_inquiries,Recent credit inquiries,0.000880261,0.000564421
+channel,Dealer vs. direct,0.000632316,0.000715706
+employment_type,Employment type,0.00050562,0.00131081
+employment_length_years,Years at job,0.00030054,0.0005932
+condition,New vs. used,0.000166058,0.000294797
+home_ownership,Home ownership,-0.000116577,0.000276796
+vehicle_age_years,Vehicle age,-0.000121393,0.000379653
+depreciation_rate,Depreciation rate,-0.000141099,0.0004063
+term_months,Loan term,-0.000445872,0.000637136
+num_open_accounts,Open accounts,-0.000632073,0.00049786
+vehicle_class,Vehicle class,-0.000673089,0.000247485
+ltv,Loan-to-value,-0.000749331,0.00267003

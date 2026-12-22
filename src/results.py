@@ -18,9 +18,11 @@ TABLES = [
     "segment_vintage", "segment_condition", "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
     "underwater_by_class", "linearity_check", "backtest_by_tier", "pricing_test",
+    "pricing_by_condition", "pricing_by_tier_condition", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
+    "benchmarks", "fair_lending_age",
 ]
-MIN_LOANS = 30   # rates based on fewer loans than this are not reported
+MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
 
 def pct(value, digits=1):
@@ -46,6 +48,12 @@ def count(value):
     return f"{int(round(value)):,}"
 
 
+def join_words(words):
+    """['a', 'b', 'c'] -> 'a, b and c'"""
+    words = list(words)
+    return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
+
+
 def heatmap(tables, name):
     """Default rates by tier and band, blank where there are too few loans."""
     rates = tables[f"heatmap_{name}"].set_index("credit_tier")
@@ -69,6 +77,7 @@ def load_results():
         early=metrics["early_warning"],
         portfolio=metrics["portfolio"],
         pricing=metrics["pricing"],
+        fairness=metrics["fair_lending"],
         cutoff=metrics["cutoff"],
         champion_name=name,
         other_name=other,
@@ -90,6 +99,44 @@ def significant_effects(odds, level=0.05):
     keep = odds[odds["p_value"] < level]
     strength = keep["odds_ratio"].where(keep["odds_ratio"] >= 1, 1 / keep["odds_ratio"])
     return keep.assign(strength=strength).sort_values("strength", ascending=False)
+
+
+def bands_for_tier(results, tier):
+    """Results by model risk band within one credit tier, lowest risk first."""
+    bands = results.tables["tier_by_risk_band"]
+    keep = (bands["credit_tier"] == tier) & (bands["loans"] >= MIN_LOANS)
+    return bands[keep].sort_values("risk_band")
+
+
+def benchmark_rows(results):
+    """[measure, simulated, published, reference] with the figures as text."""
+    show = {"dollars": lambda v: f"${v:,.0f}", "percent": pct,
+            "whole percent": lambda v: pct(v, 0)}
+    return [[row.measure, show[row.unit](row.simulated),
+             show[row.unit](row.published), f"[{row.reference}]"]
+            for row in results.tables["benchmarks"].itertuples()]
+
+
+def underpriced_grid(results):
+    """Share of 2024 loans priced below break-even, by tier and new/used.
+
+    Only tiers with enough loans of both kinds are shown.
+    """
+    table = results.tables["pricing_by_tier_condition"]
+    cells = {c: table.pivot(index="credit_tier", columns="condition", values=c)
+             for c in ("loans", "underpriced_share")}
+    enough = (cells["loans"] >= MIN_LOANS).all(axis=1)
+    order = [t for t in config.CREDIT_TIERS if enough.get(t, False)]
+    return cells["underpriced_share"].loc[order]
+
+
+def leading_vintage(results):
+    """The vintage with the highest final default rate, and since which month."""
+    curves = results.tables["vintage_curves"].pivot(
+        index="month_on_book", columns="vintage", values="cum_default_rate")
+    worst = curves.iloc[-1].idxmax()
+    ahead = curves[worst] > curves.drop(columns=worst).max(axis=1)
+    return worst, int(ahead[~ahead].index.max()) + 1
 
 
 def gap_is_meaningful(results, model_name):

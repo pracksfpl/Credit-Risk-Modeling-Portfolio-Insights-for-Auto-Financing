@@ -9,6 +9,8 @@ Two layers:
      paths exist, and every field a visual uses exists in the data model.
 
 Run:  python -m src.validate_dashboard
+      python -m src.validate_dashboard --online   (also downloads Microsoft's
+      complete schemas and checks every file against them)
 """
 
 import base64
@@ -17,10 +19,13 @@ import io
 import json
 import re
 import sys
+import urllib.request
 import zlib
 from pathlib import Path
 
 from jsonschema import Draft7Validator
+from referencing import Registry
+from referencing.retrieval import to_cached_resource
 
 from src import config
 
@@ -191,14 +196,18 @@ def read_model(checker, folder):
     return tables
 
 
+def embedded_csv(tmdl):
+    """The loan data stored (compressed) inside the Power Query step."""
+    packed = re.search(r'Binary\.FromText\("([A-Za-z0-9+/=]+)"', tmdl)
+    if packed is None:
+        raise ValueError("no embedded data found")
+    return zlib.decompress(base64.b64decode(packed.group(1)), -15).decode("utf-8")
+
+
 def check_embedded_data(checker, path, text, columns):
-    """The compressed CSV inside Power Query must match the column list."""
-    packed = re.search(r'Binary\.FromText\("([A-Za-z0-9+/=]+)"', text)
-    if not packed:
-        return
+    """The embedded CSV must match the column list."""
     try:
-        data = zlib.decompress(base64.b64decode(packed.group(1)), -15).decode("utf-8")
-        rows = list(csv.reader(io.StringIO(data)))
+        rows = list(csv.reader(io.StringIO(embedded_csv(text))))
     except (ValueError, zlib.error) as error:
         checker.add(path, f"embedded data cannot be unpacked ({error})")
         return
@@ -268,9 +277,11 @@ def validate(dashboard_dir=config.DASHBOARD_DIR, name="AutoLoanRisk"):
     model_path = ((pbir or {}).get("datasetReference", {})
                   .get("byPath", {}).get("path", ""))
     model_dir = (report / model_path).resolve()
-    checker.check(model_dir / "definition.pbism", "pbism") if model_dir.is_relative_to(
-        root.resolve()) else checker.add(report / "definition.pbir",
-                                         "model path leaves the project")
+    if model_dir.is_relative_to(root.resolve()):
+        checker.check(root / model_dir.relative_to(root.resolve())
+                      / "definition.pbism", "pbism")
+    else:
+        checker.add(report / "definition.pbir", "model path leaves the project")
     model = read_model(checker, root / f"{name}.SemanticModel")
 
     for folder in (report, root / f"{name}.SemanticModel"):
@@ -291,16 +302,49 @@ def validate(dashboard_dir=config.DASHBOARD_DIR, name="AutoLoanRisk"):
     return checker.problems
 
 
+# ---------------------------------------------------------------------------
+# Optional: the complete schemas, straight from Microsoft
+# ---------------------------------------------------------------------------
+@to_cached_resource()
+def download_schema(url):
+    if not url.startswith(BASE):
+        raise ValueError(f"unexpected schema address: {url}")
+    with urllib.request.urlopen(url, timeout=60) as reply:
+        return reply.read().decode("utf-8-sig")
+
+
+def validate_online(dashboard_dir=config.DASHBOARD_DIR):
+    """Check every file against the full schema it names in "$schema"."""
+    checker = Checker(dashboard_dir)
+    registry = Registry(retrieve=download_schema)
+    for path in project_files(checker.root):
+        if path.suffix not in (".json", ".pbip", ".pbir", ".pbism", ""):
+            continue
+        content = json.loads(path.read_text(encoding="utf-8"))
+        schema = {"$ref": content["$schema"]}
+        for error in Draft7Validator(schema, registry=registry).iter_errors(content):
+            where = "/".join(str(part) for part in error.absolute_path) or "root"
+            checker.add(path, f"{where}: {error.message}")
+    return checker.problems
+
+
+def project_files(root):
+    """All files in the project, without Power BI's own .pbi cache folders."""
+    return sorted(p for p in Path(root).rglob("*")
+                  if p.is_file() and ".pbi" not in p.parts)
+
+
 def main():
     problems = validate()
+    if "--online" in sys.argv:
+        problems += validate_online()
     if problems:
         print(f"Dashboard check FAILED ({len(problems)} problems)")
         for problem in problems:
             print("  -", problem)
         sys.exit(1)
-    files = sum(1 for p in config.DASHBOARD_DIR.rglob("*")
-                if p.is_file() and ".pbi" not in p.parts)
-    print(f"  dashboard check passed ({files} files)")
+    print(f"  dashboard check passed ({len(project_files(config.DASHBOARD_DIR))} "
+          "files)")
 
 
 if __name__ == "__main__":

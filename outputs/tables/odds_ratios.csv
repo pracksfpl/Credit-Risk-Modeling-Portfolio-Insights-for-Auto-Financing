@@ -1,31 +1,29 @@
 term,label,odds_ratio,ci_low,ci_high,p_value
-credit_score_missing,No credit score on file,2.72207,1.38527,5.34891,0.00366619
-employment_type_Gig/Contract,Gig/Contract (vs. Salaried),2.04163,1.47026,2.83503,2.03493e-05
-employment_type_Self-Employed,Self-Employed (vs. Salaried),1.43728,1.11449,1.85354,0.0051857
-ltv,Loan-to-value,1.34197,1.15314,1.56172,0.000143842
-vehicle_class_Compact,Compact (vs. SUV),1.32232,1.00531,1.73928,0.0457319
-home_ownership_Rent,Rent (vs. Mortgage),1.29396,1.06887,1.56646,0.00821838
-vehicle_class_Electric,Electric (vs. SUV),1.27945,0.561047,2.91775,0.55795
-employment_type_Hourly,Hourly (vs. Salaried),1.2602,1.03681,1.53172,0.0201773
-vehicle_class_Sedan,Sedan (vs. SUV),1.23265,0.935293,1.62456,0.137536
-dti_ratio,Debt-to-income,1.21046,1.09914,1.33306,0.000104298
-home_ownership_Own,Own (vs. Mortgage),1.20026,0.933718,1.5429,0.154243
-pti_ratio,Payment-to-income,1.17853,1.03349,1.34393,0.014222
-vehicle_class_Luxury,Luxury (vs. SUV),1.15824,0.720377,1.86226,0.544309
-months_underwater,Months underwater,1.09619,0.917799,1.30925,0.310857
-vehicle_class_Pickup,Pickup (vs. SUV),1.08113,0.726717,1.60837,0.700327
-revolving_utilization,Card utilization,1.07966,0.978427,1.19138,0.127053
-num_open_accounts,Open accounts,1.07164,0.986298,1.16437,0.102235
-num_delinquencies_2y,"Delinquencies, last 2 years",1.06854,0.99827,1.14376,0.0561236
-first_time_buyer,First-time buyer,1.05906,0.98867,1.13446,0.101994
-credit_history_years,Credit history length,1.05788,0.942212,1.18774,0.340911
-log_income,Annual income (log),1.04238,0.914294,1.18842,0.534926
-recent_inquiries,Recent credit inquiries,1.00864,0.935638,1.08733,0.822456
-vehicle_age_years,Vehicle age,0.998044,0.860747,1.15724,0.97931
-term_months,Loan term,0.996847,0.864514,1.14944,0.965334
-condition_New,New (vs. Used),0.971448,0.541284,1.74347,0.922664
-depreciation_rate,Depreciation rate,0.962423,0.648755,1.42775,0.849043
-employment_length_years,Years at job,0.956722,0.877492,1.04311,0.315815
-channel_Direct,Direct (vs. Dealer),0.90718,0.750622,1.09639,0.31352
-employment_type_Retired,Retired (vs. Salaried),0.692254,0.430532,1.11308,0.129051
-credit_score,Credit score,0.616922,0.54243,0.701644,1.88518e-13
+employment_type_Gig/Contract,Gig/Contract (vs. Salaried),1.76578,1.25858,2.47737,0.000997687
+credit_score_missing,No credit score on file,1.62593,0.760215,3.47749,0.210145
+ltv,Loan-to-value,1.47501,1.25486,1.7338,2.44549e-06
+vehicle_class_Luxury,Luxury (vs. SUV),1.43318,0.867437,2.3679,0.160068
+dti_ratio,Debt-to-income,1.31545,1.18749,1.4572,1.51246e-07
+employment_type_Hourly,Hourly (vs. Salaried),1.31518,1.07643,1.60689,0.0073513
+employment_type_Self-Employed,Self-Employed (vs. Salaried),1.31223,1.00309,1.71664,0.0474249
+term_months,Loan term,1.212,1.04672,1.40336,0.0101569
+pti_ratio,Payment-to-income,1.15073,1.0249,1.292,0.0174858
+condition_New,New (vs. Used),1.14516,0.602983,2.17484,0.678738
+vehicle_class_Sedan,Sedan (vs. SUV),1.13436,0.860055,1.49616,0.372079
+revolving_utilization,Card utilization,1.11601,1.00654,1.23738,0.0371914
+home_ownership_Own,Own (vs. Mortgage),1.08887,0.84439,1.40415,0.51165
+vehicle_class_Electric,Electric (vs. SUV),1.0851,0.44466,2.64796,0.857599
+num_delinquencies_2y,"Delinquencies, last 2 years",1.05618,0.984964,1.13255,0.124881
+recent_inquiries,Recent credit inquiries,1.03937,0.963896,1.12075,0.315405
+vehicle_class_Compact,Compact (vs. SUV),1.03547,0.783991,1.36761,0.806032
+num_open_accounts,Open accounts,1.02178,0.938111,1.11292,0.621049
+vehicle_age_years,Vehicle age,1.01604,0.885798,1.16542,0.820187
+log_income,Annual income (log),0.997919,0.880253,1.13131,0.974037
+home_ownership_Rent,Rent (vs. Mortgage),0.989538,0.824423,1.18772,0.910102
+employment_length_years,Years at job,0.964974,0.883459,1.05401,0.428486
+depreciation_rate,Depreciation rate,0.938899,0.608971,1.44758,0.775322
+months_underwater,Months underwater,0.916959,0.761103,1.10473,0.36173
+employment_type_Retired,Retired (vs. Salaried),0.855648,0.558698,1.31043,0.473475
+vehicle_class_Pickup,Pickup (vs. SUV),0.810168,0.530354,1.23761,0.33015
+channel_Direct,Direct (vs. Dealer),0.682158,0.553481,0.840752,0.000335329
+credit_score,Credit score,0.589814,0.516524,0.673503,6.25992e-15

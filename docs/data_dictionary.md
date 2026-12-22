@@ -14,13 +14,13 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | annual_income | Gross annual income, $ |
 | home_ownership | Rent, Mortgage or Own |
 | credit_score | Bureau score, 300-850 (missing for thin files, which also show almost no credit history) |
-| credit_history_years | Age of oldest credit account |
+| credit_history_years | Age of oldest credit account (**not** a model input: it moves with age) |
 | num_delinquencies_2y | Late payments on other accounts, last 2 years |
 | num_open_accounts | Open credit accounts |
 | recent_inquiries | Recent hard credit inquiries |
 | revolving_utilization | Card balances / card limits (some missing) |
 | existing_monthly_debt | Monthly debt payments before this loan, $ |
-| first_time_buyer | 1 if this is the borrower's first car loan |
+| first_time_buyer | 1 if this is the borrower's first car loan (**not** a model input: it moves with age) |
 
 ## vehicles.csv
 
@@ -75,17 +75,24 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 
 | Column | Definition |
 |---|---|
+| vintage | Year of origination |
+| monthly_income, log_income | annual_income / 12, and the log of annual_income |
 | pti_ratio | monthly_payment / monthly income |
 | dti_ratio | (existing_monthly_debt + monthly_payment) / monthly income |
 | ltv | loan_amount / market_value |
+| down_payment_pct | down_payment / (loan_amount + down_payment) |
 | depreciation_rate | Expected share of value lost over the next year |
 | projected_ltv_24m | Scheduled balance / projected value at month 24 |
 | months_underwater | Months where scheduled balance exceeds projected value |
 | default_24m | **Target**: 90+ days past due within 24 months |
+| payoff_month | Month the loan was paid off early, if it was |
+| open_after_early_window | 1 if the loan was still open and not in default after month 6 |
 | early_late_months, early_max_dpd, early_paid_ratio | Behavior in months 1-6 |
 | credit_tier | Deep Subprime (<=500), Subprime (501-600), Near Prime (601-660), Prime (661-780), Super Prime (781+), No Score |
 | borrower_segment | First-Time Buyer, Retired, Self-Employed / Gig, Hourly Wage, High-Income Salaried ($100k+), Core Salaried |
-| pd | Model probability of default (out-of-fold for training vintages) |
+| pd_logistic, pd_forest | Each model's probability of default (out-of-fold for training vintages) |
+| pd | The chosen model's probability of default |
+| pd_early | Early-warning model's probability of default in months 7-24 (blank if no longer open) |
 | lgd | Predicted share of the balance lost on a default (regression on vehicle class and ltv) |
 | ead | Scheduled balance after the typical number of payments made before default, $ |
 | expected_loss | pd x lgd x ead |

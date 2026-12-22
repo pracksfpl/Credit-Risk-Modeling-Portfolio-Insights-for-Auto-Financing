@@ -8,10 +8,37 @@ from src import config
 from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 from src.generate_data import MAX_DTI, MAX_PTI
 from src.markdown_pdf import markdown_to_pdf
-from src.results import (count, gap_is_meaningful, load_results, money, pct,
-                         signed_pct)
+from src.results import (bands_for_tier, benchmark_rows, count, gap_is_meaningful,
+                         join_words, leading_vintage, load_results, money, pct,
+                         signed_pct, underpriced_grid)
 
 FIG = "../outputs/figures"
+
+# Cited in the text as [1], [2], ... in this order.
+REFERENCES = [
+    "Experian, \"New electric vehicle financing grows more than 30% "
+    "year-over-year, according to Experian report,\" press release, December 5, "
+    "2024. [experianplc.com](https://www.experianplc.com/newsroom/press-releases/"
+    "2024/new-electric-vehicle-financing-grows-more-than-30--year-over-yea)",
+    "Experian, \"Electric Vehicle Registrations Experience Resurgence as "
+    "Adoption Grows Year-Over-Year,\" December 5, 2024. "
+    "[experian.com](https://www.experian.com/blogs/insights/electric-vehicle-"
+    "registrations-experience-resurgence-as-adoption-grows-year-over-year)",
+    "Federal Reserve Bank of New York, \"Household Debt Balances Continue Steady "
+    "Increase; Delinquency Transition Rates Remain Elevated for Auto and Credit "
+    "Cards,\" press release, February 13, 2025. "
+    "[newyorkfed.org](https://www.newyorkfed.org/newsevents/news/research/2025/"
+    "20250213)",
+    "Experian, \"Bad Credit Car Loan Rates for November 2024\" (average rates by "
+    "credit tier, second quarter of 2024). [experian.com](https://www.experian.com/"
+    "blogs/ask-experian/bad-credit-car-loan-interest-rates/)",
+    "U.S. Securities and Exchange Commission, Regulation AB, Schedule AL, "
+    "[17 CFR 229.1125](https://www.law.cornell.edu/cfr/text/17/229.1125).",
+    "Consumer Financial Protection Bureau, Regulation B (Equal Credit Opportunity "
+    "Act), [12 CFR 1002.6(b)(2)](https://www.law.cornell.edu/cfr/text/12/1002.6).",
+    "Uniform Guidelines on Employee Selection Procedures, "
+    "[29 CFR 1607.4(D)](https://www.law.cornell.edu/cfr/text/29/1607.4).",
+]
 
 
 def table(header, rows):
@@ -25,15 +52,10 @@ def figure(name, caption):
     return f"![{caption}]({FIG}/{name}.png)"
 
 
-def join_words(words):
-    """['a', 'b', 'c'] -> 'a, b and c'"""
-    words = list(words)
-    return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
-
-
 def summary_section(r):
     p, pr, c = r.portfolio, r.pricing, r.champion
-    drivers = ", ".join(label.lower() for label in r.importance["label"].head(4))
+    drivers = join_words(label.lower() for label in r.importance["label"].head(4))
+    new = r.tables["pricing_by_condition"].set_index("condition").loc["New"]
     return f"""## Summary
 
 This project builds a model that estimates the chance an auto loan defaults
@@ -51,9 +73,9 @@ originated 2022-2024.
   **{pct(r.test['top_two_decile_capture'], 0)}** of all defaults.
 - The strongest predictors are {drivers}.
 - **{pct(pr['underpriced_share'], 0)}** of 2024 loans carried an APR below the
-  model's break-even rate. Those loans returned
-  {signed_pct(pr['underpriced_return'])} a year, against
-  {signed_pct(pr['priced_return'])} for the rest.
+  model's break-even rate. They returned {signed_pct(pr['underpriced_return'])} a
+  year, against {signed_pct(pr['priced_return'])} for the rest.
+  {pct(new['share_of_underpriced'], 0)} of the underpriced loans were for new cars.
 - Subprime and deep subprime are {pct(p['subprime_share_of_originations'])} of
   dollars lent but {pct(p['subprime_share_of_expected_loss'])} of expected loss.
 - In a recession-style stress test, expected loss rises
@@ -61,8 +83,8 @@ originated 2022-2024.
 
 **What I would recommend**
 
-- Add a model-based break-even APR check to pricing, not just a credit-tier
-  rate sheet.
+- Add a model-based break-even APR check to pricing, starting with new-car
+  loans.
 - Tighten loan-to-value limits for subprime borrowers.
 - Contact any borrower who pays late in the first six months.
 """
@@ -95,8 +117,10 @@ to answer three questions:
 
 ## 2. Data
 
-Real loan-level data with payment histories is not public, so I generated a
-synthetic portfolio (`src/generate_data.py`, random seed {config.RANDOM_SEED}).
+Lenders publish loan-level files for securitized auto loans through the SEC, but
+those files leave out fields I wanted to study, such as total debt, employment
+type and home ownership [5]. I therefore generated a synthetic portfolio
+(`src/generate_data.py`, random seed {config.RANDOM_SEED}).
 
 {table(["Table", "Rows", "Contents"], tables)}
 
@@ -108,8 +132,9 @@ default rate {pct(p['default_rate'], 2)}.
 
 - Credit scores are left-skewed (most borrowers are prime) and correlated with
   income and length of credit history.
-- APRs follow credit tier and new/used, loosely based on published US averages,
-  with some 0% promotional loans on new cars.
+- APRs start from published averages by credit tier for new and used cars [4],
+  then vary with loan length and origination year. Some new-car loans carry a 0%
+  promotional rate.
 - The lender caps the new payment at {pct(MAX_PTI, 0)} and total debt at
   {pct(MAX_DTI, 0)} of gross monthly income. Buyers over a limit pick a cheaper
   car.
@@ -125,6 +150,14 @@ default rate {pct(p['default_rate'], 2)}.
 
 Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
 formula, gaps in payment histories and that every default has a recovery record.
+
+**Is the simulation realistic?** I tuned it until the 2024 loans looked like
+published US figures for late 2024:
+
+{table(["Measure", "Simulated", "Published", "Source"], benchmark_rows(r))}
+
+The last row is only a rough comparison: I halve the share of loans that default
+within 24 months, while the New York Fed reports a share of balances.
 
 **Monthly roll rates** (where a loan goes the next month):
 
@@ -165,6 +198,8 @@ The final models use {len(NUMERIC_FEATURES)} numeric and
 {len(CATEGORICAL_FEATURES)} categorical features. I left some out on purpose:
 
 - **Age**, because it is protected under the Equal Credit Opportunity Act.
+- **Credit history length and first-time buyer**, because they move with age and
+  did not make the model more accurate (section 9).
 - **APR**, because the lender sets it from its own view of risk, so using it to
   predict risk would be circular.
 - **Down payment %, loan amount and projected LTV at month 24**, because they
@@ -180,7 +215,7 @@ def exploration_section(r):
     best = under["avg_months_underwater"].idxmin()
     vintage = r.tables["segment_vintage"].set_index("vintage")["default_rate"]
     classes = r.tables["lgd_by_class"].set_index("vehicle_class")
-    improving = vintage.is_monotonic_decreasing
+    worst_vintage, since = leading_vintage(r)
     return f"""## 4. Exploring the data
 
 {figure("default_by_tier", "Figure 1. Default rate rises steeply as credit tier falls.")}
@@ -191,7 +226,7 @@ tier. Among prime borrowers, the default rate is
 {pct(pti.loc['Prime', '16%+'])} when it is 16% or more. For subprime borrowers,
 a loan-to-value of 110% or more goes with a
 {pct(ltv.loc['Subprime', '110%+'])} default rate, compared with
-{pct(ltv.loc['Subprime', '80-95%'])} at 80-95%.
+{pct(ltv.loc['Subprime', '95-110%'])} at 95-110%.
 
 {figure("risk_heatmaps", "Figure 2. Affordability and collateral matter within each tier.")}
 
@@ -211,7 +246,9 @@ On average, {worst.lower()} loans are projected to be underwater for
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
-{"Each newer vintage has done better at the same age." if improving else ""}
+The {worst_vintage} loans have been the worst since month {since}. In the
+simulation, those buyers paid inflated used-car prices and lost equity as prices
+came back down.
 
 {figure("vintage_curves", "Figure 5. Cumulative default by months on book.")}
 """
@@ -236,8 +273,10 @@ tested on 2024 originations ({count(t['test_loans'])} loans,
 into training; this mirrors how a lender would actually use the model.
 
 **Preprocessing** happens inside a scikit-learn pipeline, so nothing leaks from
-the validation folds: median imputation with a "was missing" flag, standard
-scaling, and one-hot encoding.
+the validation folds: median imputation with a "was missing" flag, one-hot
+encoding, and standard scaling of every column. Scaling the one-hot columns keeps
+the penalty from shrinking small groups, such as retirees, more than other
+features.
 
 **Models.** Logistic regression (the industry standard for scorecards) and a
 random forest (to pick up non-linear effects and interactions), each tuned with
@@ -261,7 +300,7 @@ smooth curve (a spline). That moved the super prime prediction to
 {table(["Stage", "Model", "CV AUC", "CV log loss"], rows)}
 
 The champion ({r.champion_name.lower()}) was chosen on cross-validation log
-loss, before looking at the test set.
+loss, not on its 2024 results.
 """
 
 
@@ -320,10 +359,11 @@ The score distribution itself barely moved (population stability index
 
 {figure("deciles", "Figure 8. Default rate by decile and cumulative capture.")}
 
-**As a yes/no flag.** Flagging loans with a predicted probability of at least
-{pct(cut['flag_cutoff'])} (the KS-optimal point on training data) marks
-{pct(cut['flag_rate'], 0)} of loans, catches {pct(cut['recall'], 0)} of
-defaults, and is right {pct(cut['precision'], 0)} of the time.
+**As a review flag.** Suppose loans with a predicted probability of at least
+{pct(cut['flag_cutoff'])} (the KS-optimal point on training data) go to manual
+review. That flags {pct(cut['flag_rate'], 0)} of loans, catches
+{pct(cut['recall'], 0)} of defaults, and is right {pct(cut['precision'], 0)} of
+the time.
 
 {table(["", "Flagged", "Not flagged"], matrix)}
 """
@@ -335,6 +375,8 @@ def predictor_section(r):
              "<0.001" if row.p_value < 0.001 else f"{row.p_value:.3f}"]
             for row in r.odds.itertuples()]
     odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
+    tested = len(odds)
+    lgd = r.lgd
     forest_top = set(r.tables["importance_forest"]["label"].head(5))
     shared = [label.lower() for label in
               r.tables["importance_logistic"]["label"].head(5) if label in forest_top]
@@ -353,16 +395,57 @@ strongest first:
 
 {table(["Feature", "Odds ratio", "95% CI", "p-value"], rows)}
 
-{figure("odds_ratios", "Figure 10. Odds ratios with 95% confidence intervals.")}
+I tested {tested} effects, so about {tested * 0.05:.0f} would pass p < 0.05 by luck
+alone. The ones below 0.01 are the safest to rely on.
 
 A one standard deviation higher credit score multiplies the odds of default by
 {odds['credit_score']:.2f}. The features I engineered add to it: the same step up
 in LTV multiplies the odds by {odds['ltv']:.2f}, in DTI by
-{odds['dti_ratio']:.2f} and in PTI by {odds['pti_ratio']:.2f}. The depreciation
-rate has no clear effect of its own on whether a borrower defaults
-(odds ratio {odds['depreciation_rate']:.2f}, not significant). It works through
-negative equity and loss severity instead.
+{odds['dti_ratio']:.2f} and in PTI by {odds['pti_ratio']:.2f}.
+
+The depreciation rate has no clear effect of its own on whether a borrower
+defaults (odds ratio {odds['depreciation_rate']:.2f}, not significant). It matters
+after a default: {lgd.idxmax().lower()} cars, which lose value fastest, cost the
+lender {pct(lgd.max(), 0)} of the balance, against {pct(lgd.min(), 0)} for
+{lgd.idxmin().lower()}s.
 """
+
+
+def example_table(r):
+    """Two loans side by side, so the pricing math can be followed by hand."""
+    low, high = (row for _, row in r.tables["example_pair"].iterrows())
+    gap = high["apr"] - high["break_even_apr"]
+    rows = [
+        ["Credit score", f"{low['credit_score']:.0f}", f"{high['credit_score']:.0f}"],
+        ["Loan", *[f"{money(x['loan_amount'])} {x['vehicle_class']}, "
+                   f"{x['term_months']} months" for x in (low, high)]],
+        ["Loan-to-value", pct(low["ltv"], 0), pct(high["ltv"], 0)],
+        ["APR", pct(low["apr"]), pct(high["apr"])],
+        ["PD", pct(low["pd"]), pct(high["pd"])],
+        ["LGD", pct(low["lgd"]), pct(high["lgd"])],
+        ["EAD", f"${low['ead']:,.0f}", f"${high['ead']:,.0f}"],
+        ["Expected loss (PD x LGD x EAD)", f"${low['expected_loss']:,.0f}",
+         f"${high['expected_loss']:,.0f}"],
+        ["Break-even APR", pct(low["break_even_apr"]), pct(high["break_even_apr"])],
+        ["APR minus break-even", signed_pct(low["apr"] - low["break_even_apr"]),
+         signed_pct(gap)],
+    ]
+    return f"""**Example.** Two prime borrowers financed new cars at the same rate, but the
+model sees very different risk:
+
+{table(["", "Loan A", "Loan B"], rows)}
+
+At {pct(high['apr'])}, a lender should expect to lose money on Loan B.
+{example_outcome(low, high)} A break-even rate describes the average of many such
+loans, not one borrower."""
+
+
+def example_outcome(low, high):
+    defaulted = [name for name, row in (("Loan A", low), ("Loan B", high))
+                 if row["default_24m"] == 1]
+    if not defaulted:
+        return "Neither borrower actually defaulted within 24 months."
+    return f"{join_words(defaulted)} did default within 24 months."
 
 
 def portfolio_section(r):
@@ -386,10 +469,13 @@ def portfolio_section(r):
                   pct(row.avg_apr), pct(row.el_rate, 2),
                   signed_pct(row.annual_return)]
                  for name, row in tiers.iterrows()]
-    bands = r.tables["tier_by_risk_band"]
-    prime = bands[(bands["credit_tier"] == "Prime") & (bands["loans"] >= 30)]
-    prime = prime.sort_values("risk_band")
+    prime = bands_for_tier(r, "Prime")
     first, last = prime.iloc[0], prime.iloc[-1]
+    cars = r.tables["pricing_by_condition"].set_index("condition")
+    new, used = cars.loc["New"], cars.loc["Used"]
+    fair, under = (row for _, row in r.tables["pricing_test"].iterrows())
+    grid_rows = [[tier, pct(row["New"]), pct(row["Used"])]
+                 for tier, row in underpriced_grid(r).iterrows()]
     stress = r.tables["stress_test"].set_index("credit_tier")
     extra = cut["test_profit"] - cut["test_profit_approve_all"]
     change = "adds" if extra >= 0 else "costs"
@@ -428,7 +514,7 @@ balance.
 {table(["Credit tier", "Loans", "Default rate", "Avg APR", "EL rate",
         "Annual return"], tier_rows)}
 
-{figure("loss_concentration", "Figure 11. Share of dollars lent versus share of expected loss.")}
+{figure("loss_concentration", "Figure 10. Share of dollars lent versus share of expected loss.")}
 
 Subprime loans earn {signed_pct(subprime['annual_return'])} a year here because
 APRs averaging {pct(subprime['avg_apr'])} more than cover their losses. Super
@@ -440,7 +526,7 @@ returned {signed_pct(first['annual_return'])} a year, while band
 {last['risk_band']} returned {signed_pct(last['annual_return'])}, although both
 were priced as "prime".
 
-{figure("return_by_tier_band", "Figure 12. Risk-adjusted return by credit tier and model risk band.")}
+{figure("return_by_tier_band", "Figure 11. Risk-adjusted return by credit tier and model risk band.")}
 
 ### Is each loan priced for its risk?
 
@@ -458,13 +544,28 @@ On the 2024 vintage, which played no part in building the model:
 {table(["Group", "Loans", "Avg APR", "Default rate", "Annual return",
         "24-month profit"], pricing_rows)}
 
+The two groups default at about the same rate. The second one simply charges
+{(fair['avg_apr'] - under['avg_apr']) * 100:.1f} points less.
+
+**New cars are where the problem is.** They are
+{pct(new['loans'] / (new['loans'] + used['loans']), 0)} of the 2024 loans but
+{pct(new['share_of_underpriced'], 0)} of the underpriced ones. New-car rates are so
+competitive that a little extra risk wipes out the margin: new-car loans returned
+{signed_pct(new['annual_return'])} a year, against
+{signed_pct(used['annual_return'])} for used cars. Share of loans priced below
+break-even:
+
+{table(["Credit tier", "New cars", "Used cars"], grid_rows)}
+
+{example_table(r)}
+
 The {count(pr['promo_loans'])} loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
 just for being a promotion.
 
 ### Should the lender simply decline risky loans?
 
-{figure("cutoff_tradeoff", "Figure 13. Approval rate, default rate and profit by maximum PD approved.")}
+{figure("cutoff_tradeoff", "Figure 12. Approval rate, default rate and profit by maximum PD approved.")}
 
 I picked the profit-maximizing cutoff on 2022-2023 loans (approve if PD is at
 most {pct(cut['best_cutoff'], 0)}) and applied it to 2024. It approves
@@ -485,15 +586,69 @@ Expected loss rises from {money(p['stress_base_el'])} to
 loss rate goes from {pct(stress.loc['Subprime', 'base_el_rate'])} to
 {pct(stress.loc['Subprime', 'stressed_el_rate'])}.
 
-{figure("stress_test", "Figure 14. Expected loss rate by tier, base versus stress.")}
+{figure("stress_test", "Figure 13. Expected loss rate by tier, base versus stress.")}
+"""
+
+
+def fairness_section(r):
+    ages, fair = r.tables["fair_lending_age"], r.fairness
+    rows = [[row.age_band, count(row.loans), pct(row.predicted_default),
+             pct(row.actual_default), pct(row.approved),
+             f"{pct(1 - row.not_reviewed)} ({row.not_reviewed_ratio:.2f})",
+             f"{pct(1 - row.not_repriced)} ({row.not_repriced_ratio:.2f})"]
+            for row in ages.itertuples()]
+    young, old = ages.iloc[0], ages.iloc[-1]
+    low = ages[ages["not_reviewed_ratio"] < 0.80]
+    tied = fair["age_correlation"]
+    retired = r.tables["odds_ratios"].set_index("term").loc["employment_type_Retired"]
+    return f"""## 9. Fair-lending check
+
+Leaving age out of the model does not guarantee fair treatment, because other
+features can move with age. Regulation B allows age in a sound scoring model but
+does not allow it to count against applicants aged 62 or older [6].
+
+**Features tied to age.** I removed credit history length (correlation
+{tied['credit_history_years']:.2f} with age) and the first-time buyer flag
+({tied['first_time_buyer']:.2f}). Cross-validated AUC was {fair['auc_without']:.4f}
+without them and {fair['auc_with']:.4f} with them, so nothing was lost. "Retired"
+({tied['retired']:.2f}) stays as an employment type because it does not count
+against older borrowers: its odds ratio against salaried workers is
+{retired['odds_ratio']:.2f} (not significant).
+
+**Results by age**, on all {count(ages['loans'].sum())} loans. The impact ratio in
+parentheses is a band's share with the better outcome (not reviewed, not repriced)
+divided by the best band's share:
+
+{table(["Age", "Loans", "Predicted default", "Actual default", "Approved",
+        "Sent to review", "Repriced"], rows)}
+
+- **Accuracy.** In every band the prediction is within the margin of error of the
+  actual rate, so the model does not overstate risk for any age group.
+- **Approval.** At the cutoff from section 8, at least
+  {pct(ages['approved'].min(), 0)} of every band is approved.
+- **Review.** The review flag from section 6 would catch
+  {pct(1 - young['not_reviewed'], 0)} of borrowers under 25 but
+  {pct(1 - old['not_reviewed'], 0)} of those 62 or older. The impact ratio for the
+  {join_words(low['age_band'])} bands is below 0.80, the "four-fifths" line borrowed
+  from employment law [7].
+- **Repricing.** My main recommendation would reach older borrowers most.
+  {pct(1 - old['not_repriced'], 0)} of loans to the 62+ band were priced below
+  break-even, because that group holds more super prime loans with thin margins.
+  The impact ratio of {old['not_repriced_ratio']:.2f} is above 0.80, but the lender
+  should document the cost behind every rate change.
+
+The review gap reflects real differences in default rates in this data. A lender
+would still have to show the rule is necessary and look for a less one-sided
+alternative. Age is the only protected trait in the data, so race and sex could
+not be tested.
 """
 
 
 def early_section(r):
     e = r.early
-    top = ", ".join(label.lower() for label in
-                    r.tables["importance_early"]["label"].head(3))
-    return f"""## 9. Early-warning model
+    top = join_words(label.lower() for label in
+                     r.tables["importance_early"]["label"].head(3))
+    return f"""## 10. Early-warning model
 
 After a loan is on the books, payment behavior adds information. This second
 model adds three features from months 1-6 (number of late months, worst
@@ -505,17 +660,18 @@ On the {count(e['loans'])} still-open 2024 loans, AUC improves from
 {e['origination']['auc']:.3f} with the origination score to
 {e['early']['auc']:.3f}. The most important features are {top}.
 
-A rule a collections team could use today: {pct(e['flagged_share'])} of loans
-had at least one late payment in the first six months. They went on to default
-at {pct(e['flagged_default_rate'], 0)}, versus
-{pct(e['clean_default_rate'])} for loans with no late payments, and they account
-for {pct(e['flagged_capture'], 0)} of later defaults.
+**A simple rule works too.** {pct(e['flagged_share'])} of these loans had at least
+one late payment in the first six months. They went on to default at
+{pct(e['flagged_default_rate'], 0)}, versus {pct(e['clean_default_rate'])} for loans
+with no late payments, and they account for {pct(e['flagged_capture'], 0)} of later
+defaults.
 """
 
 
 def closing_section(r):
     p, ltv = r.portfolio, r.heat_ltv
-    return f"""## 10. Power BI dashboard
+    references = "\n".join(f"{i}. {text}" for i, text in enumerate(REFERENCES, 1))
+    return f"""## 11. Power BI dashboard
 
 `dashboard/AutoLoanRisk.pbip` has three pages, each with vintage, condition and
 vehicle class filters:
@@ -527,10 +683,12 @@ vehicle class filters:
 - **Loss and Pricing** - return by tier and risk band, share of expected loss,
   and a pricing table by tier.
 
-## 11. Recommendations
+## 12. Recommendations
 
 1. **Price on risk within tiers.** Flag applications whose APR is below the
-   break-even APR and either reprice them or require more money down.
+   break-even APR, starting with new-car loans to prime and super prime borrowers,
+   and either reprice them or require more money down. Document the reason, because
+   this would reach older borrowers most (section 9).
 2. **Cap loan-to-value for weaker credit.** Subprime loans at 110%+ LTV
    defaulted at {pct(ltv.loc['Subprime', '110%+'])}, and high LTV also raises
    the loss on each default.
@@ -543,7 +701,7 @@ vehicle class filters:
 6. **Monitor the model.** Track the population stability index and calibration
    for each new vintage and refit yearly.
 
-## 12. Limitations and next steps
+## 13. Limitations and next steps
 
 - The data is simulated. Effects such as the size of the gig-work penalty come
   from my assumptions, not from evidence.
@@ -554,10 +712,20 @@ vehicle class filters:
   have used them to score 2024 applications.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023,
   and no macroeconomic variables (unemployment, rates) are in the model.
-- A production model would need fair-lending testing across protected groups,
-  not just dropping age.
-- Next steps: try gradient boosting, add a survival model for timing of default,
-  and test on a public dataset.
+- Returns leave out the extra capital and collection staff that risky loans need,
+  so subprime looks better here than it would on a lender's books.
+- The fair-lending check covers age only. A real lender must also consider race,
+  sex and other protected traits.
+- Next steps: test the pipeline on the loan-level files lenders publish through the
+  SEC [5], try gradient boosting, and add a survival model for the timing of
+  default.
+
+<!-- pagebreak -->
+## References
+
+All links accessed December 2026.
+
+{references}
 
 ## Appendix: reproducing this work
 
@@ -580,7 +748,8 @@ def build_markdown(r):
         "\n".join(title), summary_section(r), "<!-- pagebreak -->",
         data_section(r), feature_section(r), exploration_section(r),
         method_section(r), results_section(r), predictor_section(r),
-        portfolio_section(r), early_section(r), closing_section(r),
+        portfolio_section(r), fairness_section(r), early_section(r),
+        closing_section(r),
     ]
     return "\n".join(sections)
 

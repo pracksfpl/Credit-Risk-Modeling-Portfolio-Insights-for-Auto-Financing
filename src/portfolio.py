@@ -148,6 +148,38 @@ def pricing_table(df):
     return pd.DataFrame(rows)
 
 
+def pricing_by_group(df, by):
+    """Where the underpriced loans are, and what each group returned."""
+    grouped = df.groupby(by)
+    return pd.DataFrame({
+        "loans": grouped.size(),
+        "avg_apr": grouped["lender_apr"].mean(),
+        "default_rate": grouped[TARGET].mean(),
+        "underpriced_share": grouped["underpriced"].mean(),
+        "share_of_underpriced": (grouped["underpriced"].sum()
+                                 / df["underpriced"].sum()),
+        "annual_return": (grouped["profit"].sum()
+                          / grouped["avg_balance_years"].sum()),
+    }).reset_index()
+
+
+def example_pair(df):
+    """Two prime new-car loans at the same rate, one low risk and one high.
+
+    From each risk band, take the loan whose APR is closest to the typical
+    (median) rate for prime new-car loans.
+    """
+    prime = df[(df["credit_tier"] == "Prime") & (df["condition"] == "New")
+               & (df["apr"] > 0)]
+    distance = (prime["apr"] - prime["apr"].median()).abs()
+    picks = [distance[prime["risk_band"] == band].idxmin()
+             for band in ("A (<3%)", "C (7-15%)")]
+    return prime.loc[picks, [
+        "loan_id", "credit_score", "employment_type", "vehicle_class", "loan_amount",
+        "term_months", "ltv", "pti_ratio", "apr", "pd", "lgd", "ead", "expected_loss",
+        "break_even_apr", TARGET]]
+
+
 def ks_threshold(y, p):
     """Cutoff that best separates defaulters from non-defaulters."""
     false_pos, true_pos, thresholds = roc_curve(y, p)
@@ -332,6 +364,10 @@ def main():
 
     pricing = pricing_table(test)
     save_table(pricing, "pricing_test")
+    save_table(pricing_by_group(test, ["condition"]), "pricing_by_condition")
+    save_table(pricing_by_group(test, ["credit_tier", "condition"]),
+               "pricing_by_tier_condition")
+    save_table(example_pair(test), "example_pair")
 
     stress, stress_totals = stress_test(df, recoveries)
     save_table(stress, "stress_test")

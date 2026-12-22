@@ -1,0 +1,9 @@
+measure,unit,simulated,published,reference
+Average new-car loan,dollars,41643,41068,1
+Average used-car loan,dollars,24314.7,26091,1
+Average new-car payment,dollars,753.294,737,1
+Average used-car payment,dollars,528.925,520,1
+Average new-car APR,percent,0.0674027,0.0661,1
+Average used-car APR,percent,0.121062,0.117,2
+Prime and super prime share,whole percent,0.713319,0.71,1
+"Reached 90+ days late, per year",percent,0.0327696,0.0296,3

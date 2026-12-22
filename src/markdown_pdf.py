@@ -54,8 +54,10 @@ def make_styles():
 
 
 def inline(text):
-    """Convert **bold**, *italic* and `code` to reportlab markup."""
+    """Convert links, **bold**, *italic* and `code` to reportlab markup."""
     text = escape(text)
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)",
+                  r'<link href="\2" color="#1a5fb4">\1</link>', text)
     text = re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])", r"<i>\1</i>", text)
@@ -66,9 +68,9 @@ def make_table(lines, styles, lead=()):
     """A table kept on one page, together with any lines introducing it."""
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
             for line in lines if not re.fullmatch(r"\|[-| :]+\|", line.strip())]
-    # Column widths follow the longest text in each column.
+    # Column widths follow the longest text in each column, plus some padding.
     longest = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    weights = [min(max(n, 7), 45) for n in longest]
+    weights = [min(max(n, 5), 45) + 3 for n in longest]
     widths = [PAGE_WIDTH * w / sum(weights) for w in weights]
     cells = [[Paragraph(inline(f"**{c}**" if i == 0 and c else c), styles["cell"])
               for c in row] for i, row in enumerate(rows)]
@@ -147,9 +149,8 @@ def parse(markdown, base_dir, styles):
             while i < len(lines) and not lines[i].startswith("```"):
                 block.append(lines[i])
                 i += 1
-            story.append(Preformatted("\n".join(block), styles["code"],
-                                      maxLineLength=85))
-            story.append(Spacer(1, 6))
+            code = Preformatted("\n".join(block), styles["code"], maxLineLength=85)
+            story.append(KeepTogether([*pop_lead(story), code, Spacer(1, 6)]))
         elif heading:
             flush()
             style = {1: "title", 2: "h2", 3: "h3"}[len(heading.group(1))]

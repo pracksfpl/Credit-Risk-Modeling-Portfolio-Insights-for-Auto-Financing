@@ -11,7 +11,8 @@ Five tables are written to data/raw/:
 The data is simulated, not real. The idea is to build in the relationships a
 lender would expect (weak credit, stretched budgets, negative equity and income
 shocks all raise delinquency) with enough randomness that no model can be
-close to perfect.
+close to perfect. Loan sizes, rates, credit mix and default rates were tuned to
+published US figures; src/benchmarks.py shows the comparison.
 """
 
 import numpy as np
@@ -20,18 +21,21 @@ from scipy import stats
 
 from src import config, finance
 
-# APR by credit tier: (new car, used car). Loosely based on published US averages.
+# Average APR by credit tier, (new car, used car). Published by Experian for the
+# second quarter of 2024 (reference 4 in the report).
 APR_TABLE = {
-    "Deep Subprime": (0.158, 0.213),
-    "Subprime":      (0.131, 0.188),
-    "Near Prime":    (0.096, 0.138),
-    "Prime":         (0.068, 0.092),
-    "Super Prime":   (0.052, 0.072),
+    "Deep Subprime": (0.1577, 0.2155),
+    "Subprime":      (0.1318, 0.1886),
+    "Near Prime":    (0.0983, 0.1392),
+    "Prime":         (0.0687, 0.0936),
+    "Super Prime":   (0.0525, 0.0713),
 }
+TERM_RATE_SHIFT = {36: -0.004, 48: -0.003, 60: -0.002, 72: 0.002, 84: 0.007}
 
-# Market conditions differ by origination year.
-VINTAGE_RATE_SHIFT = {2022: -0.010, 2023: 0.002, 2024: 0.003}
-VINTAGE_USED_PREMIUM = {2022: 0.10, 2023: 0.03, 2024: 0.0}  # inflated used prices
+# Market conditions differ by origination year. Used cars cost more than the
+# depreciation guide says, most of all in 2022.
+VINTAGE_RATE_SHIFT = {2022: -0.014, 2023: -0.001, 2024: 0.0}
+VINTAGE_USED_PREMIUM = {2022: 0.22, 2023: 0.14, 2024: 0.10}
 VINTAGE_RISK_SHIFT = {2022: 0.12, 2023: 0.05, 2024: 0.0}
 
 # Underwriting limits, as shares of gross monthly income.
@@ -78,7 +82,7 @@ def make_borrowers(n, rng):
     latent = (0.40 * income_noise / 0.40 + 0.35 * (history - 16) / 11
               + rng.normal(0, 0.80, n))
     pct = stats.norm.cdf((latent - latent.mean()) / latent.std())
-    score = 850 - stats.gamma.ppf(1 - pct, a=2.9, scale=48)
+    score = 850 - stats.gamma.ppf(1 - pct, a=2.9, scale=52)
     score = np.round(np.clip(score, 350, 850))
 
     weakness = (700 - score) / 80   # positive for weaker credit
@@ -148,7 +152,7 @@ def make_vehicles_and_loans(borrowers, rng):
     p_new = sigmoid(-0.35 + 0.008 * (np.nan_to_num(score, nan=680) - 705) + 0.5 * rich)
     # Buyers limited to under about $500 a month shop for used cars.
     is_new = (rng.random(n) < p_new) & (payment_cap > 500)
-    used_age = np.clip(1 + rng.gamma(2.0, 1.8, n), 1, 12)
+    used_age = np.clip(1 + rng.gamma(2.0, 1.4, n), 1, 12)
     age_years = np.where(is_new, 0.0, np.round(used_age))
 
     base_msrp = pd.Series(vehicle_class).map(
@@ -176,15 +180,15 @@ def make_vehicles_and_loans(borrowers, rng):
     term_weights /= term_weights.sum(axis=1, keepdims=True)
     term_pick = (term_weights.cumsum(axis=1) < rng.random(n)[:, None]).sum(axis=1)
     term = term_choices[np.minimum(term_pick, 4)]
-    # Lenders do not write 84-month loans on older used cars.
-    term = np.where((age_years >= 6) & (term > 60), 60, term)
+    # Loans on cars 8 or more years old are limited to 60 months.
+    term = np.where((age_years >= 8) & (term > 60), 60, term)
 
     apr_tier = np.where(tier == "No Score", "Near Prime", tier)
     new_rate = pd.Series(apr_tier).map({k: v[0] for k, v in APR_TABLE.items()}).to_numpy()
     used_rate = pd.Series(apr_tier).map({k: v[1] for k, v in APR_TABLE.items()}).to_numpy()
     apr = np.where(is_new, new_rate, used_rate)
     apr += pd.Series(year).map(VINTAGE_RATE_SHIFT).to_numpy()
-    apr += np.where(term == 72, 0.004, 0) + np.where(term == 84, 0.009, 0)
+    apr += pd.Series(term).map(TERM_RATE_SHIFT).to_numpy()
     apr += rng.normal(0, 0.008, n)
     lender_apr = np.round(np.clip(apr, 0.029, 0.249), 4)
     # 0% promotions on new cars for top credit. The carmaker pays the lender the
@@ -304,7 +308,7 @@ def simulate_payments(borrowers, vehicles, loans, rng):
         underwater = np.clip(balance_now / value - 1, 0, 0.5)
 
         seasoning = -1.1 * np.exp(-month / 4) - 0.012 * max(month - 15, 0)
-        miss_logit = (-5.12 + 0.62 * z + vintage + seasoning + 1.9 * shocked
+        miss_logit = (-5.36 + 0.62 * z + vintage + seasoning + 1.9 * shocked
                       + 0.5 * underwater)
         roll_30 = sigmoid(-0.90 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
         roll_60 = sigmoid(-0.30 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)

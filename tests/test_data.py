@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 
 from src import config
-from src.features import (CATEGORICAL_FEATURES, EARLY_FEATURES, NUMERIC_FEATURES,
-                          TARGET, build_features)
+from src.features import (AGE_PROXIES, CATEGORICAL_FEATURES, EARLY_FEATURES,
+                          NUMERIC_FEATURES, TARGET, build_features)
 from src.generate_data import MAX_DTI, MAX_PTI, generate
 from src.validate import validate_tables
 
@@ -90,7 +90,15 @@ def test_no_outcome_columns_are_used_as_features():
     outcomes = {TARGET, "default_month", "payoff_month", "open_after_early_window"}
     used = set(NUMERIC_FEATURES + CATEGORICAL_FEATURES)
     assert not used & (outcomes | set(EARLY_FEATURES))
-    assert not used & {"apr", "lender_apr", "age"}
+    assert not used & {"apr", "lender_apr", "age", *AGE_PROXIES}
+
+
+def test_every_column_is_in_the_data_dictionary(tables, features):
+    text = (config.ROOT / "docs" / "data_dictionary.md").read_text(encoding="utf-8")
+    documented = {name.strip() for line in text.splitlines() if line.startswith("| ")
+                  for name in line.split("|")[1].split(",")}
+    for frame in [*tables.values(), features]:
+        assert set(frame.columns) <= documented
 
 
 def test_early_features_ignore_later_months(tables):

@@ -53,7 +53,7 @@ DEPRECIATION = {
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis
 # ---------------------------------------------------------------------------
-COST_OF_FUNDS = 0.035        # annual rate the lender pays to borrow (2022-24 avg)
+COST_OF_FUNDS = 0.035        # annual rate the lender pays for deposits and debt
 SERVICING_COST = 0.0075      # annual cost to service a loan, as % of balance
 ORIGINATION_COST = 350       # one-time cost to book a loan ($)
 REPO_COSTS = 900             # repossession + auction fees per default ($)

@@ -20,9 +20,9 @@ from sklearn.metrics import roc_curve
 from src import config
 from src.features import NUMERIC_FEATURES
 from src.office import make_reproducible
-from src.report import join_words
-from src.results import (MIN_LOANS, count, gap_is_meaningful, load_results, money,
-                         pct, signed_pct)
+from src.results import (MIN_LOANS, benchmark_rows, count, gap_is_meaningful,
+                         join_words, load_results, money, pct, signed_pct,
+                         underpriced_grid)
 from src.utils import load_processed
 
 OUTPUT_NAME = "auto_loan_credit_risk.pptx"
@@ -260,8 +260,9 @@ def summary_slide(deck, r):
              f"annual return on the {pct(r.pricing['underpriced_share'], 0)} of "
              "loans priced below the model's break-even APR", color=ORANGE)
     add_text(slide, (0.6, 5.6, 12.1, 1.0), [
-        "Recommendation: add a model-based break-even APR check to tier pricing, "
-        "cap loan-to-value for weak credit, and act on the first late payment."],
+        "Recommendation: check every APR against the model's break-even APR, "
+        "starting with new cars; cap loan-to-value for weak credit; and act on the "
+        "first late payment."],
         size=18)
 
 
@@ -292,8 +293,8 @@ def approach_slide(deck, r):
         f"({pct(p['default_rate'])} of loans)",
         f"Train on 2022-23 originations ({count(t['train_loans'])}), test on "
         f"2024 ({count(t['test_loans'])})",
-        "Age and APR are deliberately left out of the model (fair lending; "
-        "circularity)",
+        "Left out on purpose: age and features tied to it (fair lending), and APR "
+        "(circular)",
     ], size=17)
     add_footnote(slide, "All data is synthetic. Results illustrate the method, "
                         "not a real lender.")
@@ -359,9 +360,9 @@ def within_tier_slide(deck, r):
 
 
 def model_slide(deck, r):
-    title = (f"{r.champion_name} beats the random forest"
-             if gap_is_meaningful(r, r.other_name)
-             else f"{r.champion_name} matches the random forest and beats score alone")
+    champion, other = r.champion_name.capitalize(), r.other_name.lower()
+    title = (f"{champion} beats the {other}" if gap_is_meaningful(r, r.other_name)
+             else f"{champion} matches the {other} and beats score alone")
     slide = new_slide(
         deck, title,
         "AUC: chance the model ranks a random defaulter above a random payer. "
@@ -462,11 +463,44 @@ def loss_slide(deck, r):
     ])
 
 
+def example_slide(deck, r):
+    low, high = (row for _, row in r.tables["example_pair"].iterrows())
+    slide = new_slide(
+        deck, "Two prime borrowers, the same rate, very different risk",
+        "Walk through the arithmetic: PD x LGD x EAD gives the expected loss, and "
+        "the expected loss sets the break-even APR. Neither rate nor tier warns the "
+        "lender about Loan B.")
+    rows = [["2024 new-car loans", "Loan A", "Loan B"],
+            ["Credit score", *[f"{x['credit_score']:.0f}" for x in (low, high)]],
+            ["Loan", *[f"{money(x['loan_amount'])}, {x['term_months']} months"
+                       for x in (low, high)]],
+            ["Loan-to-value", *[pct(x["ltv"], 0) for x in (low, high)]],
+            ["APR charged", *[pct(x["apr"]) for x in (low, high)]],
+            ["Probability of default (PD)", *[pct(x["pd"]) for x in (low, high)]],
+            ["Loss given default (LGD)", *[pct(x["lgd"], 0) for x in (low, high)]],
+            ["Balance at default (EAD)", *[money(x["ead"]) for x in (low, high)]],
+            ["Expected loss", *[money(x["expected_loss"]) for x in (low, high)]],
+            ["Break-even APR", *[pct(x["break_even_apr"]) for x in (low, high)]]]
+    add_table(slide, (0.6, 1.8, 8.4, 4.9), rows, [1.6, 1.2, 1.2], size=16)
+    add_panel(slide, (9.4, 1.8, 3.3, 4.9))
+    margins = [x["apr"] - x["break_even_apr"] for x in (low, high)]
+    add_text(slide, (9.6, 2.1, 2.9, 4.4), [
+        (signed_pct(margins[0]), {"size": 36, "bold": True, "color": BLUE,
+                                  "space_after": 0}),
+        ("Loan A: APR minus break-even. Room for profit.",
+         {"size": 16, "space_after": 30}),
+        (signed_pct(margins[1]), {"size": 36, "bold": True, "color": ORANGE,
+                                  "space_after": 0}),
+        ("Loan B: APR minus break-even. Expected to lose money.", {"size": 16}),
+    ])
+
+
 def pricing_slide(deck, r):
     slide = new_slide(
         deck, "Loans priced below their break-even APR lose money",
         "Break-even APR = funding + servicing + (expected loss + origination "
-        "cost) / expected balance. Validated on 2024 loans.")
+        "cost) / expected balance. Validated on 2024 loans. The two groups default "
+        "at about the same rate; the difference is the price.")
     rows = [["2024 loans", "Loans", "Avg APR", "Default rate", "Annual return",
              "24-mo profit"]]
     for row in r.tables["pricing_test"].itertuples():
@@ -475,19 +509,22 @@ def pricing_slide(deck, r):
                      money(row.profit)])
     add_table(slide, (0.6, 1.85, 12.1, 1.5), rows, [2.8, 1, 1, 1.2, 1.3, 1.3],
               size=16)
-    bands = r.tables["tier_by_risk_band"]
-    prime = bands[(bands["credit_tier"] == "Prime") & (bands["loans"] >= 30)]
-    prime = prime.sort_values("risk_band")
-    add_text(slide, (0.6, 3.75, 7.2, 0.45),
-             ["Prime tier: annual return by model risk band"], size=18, bold=True)
-    add_bar_chart(slide, (0.5, 4.2, 7.3, 2.7), list(prime["risk_band"]),
-                  {"Annual return": prime["annual_return"]},
-                  label_format="+0.0%;-0.0%")
+    grid = underpriced_grid(r)
+    add_text(slide, (0.6, 3.65, 7.2, 0.45),
+             ["Share of loans priced below break-even"], size=18, bold=True)
+    add_bar_chart(slide, (0.5, 4.1, 7.3, 2.8), list(grid.index),
+                  {"New cars": grid["New"], "Used cars": grid["Used"]},
+                  label_format="0%")
+    cars = r.tables["pricing_by_condition"].set_index("condition")
     add_bullets(slide, (8.2, 3.9, 4.5, 2.9), [
-        "Tier rate sheets charge very different risks the same price",
-        "0% promotions count at the subsidized rate the lender earns",
+        f"{pct(cars.loc['New', 'share_of_underpriced'], 0)} of underpriced loans "
+        "are new-car loans",
+        f"New cars returned {signed_pct(cars.loc['New', 'annual_return'])} a year, "
+        f"used cars {signed_pct(cars.loc['Used', 'annual_return'])}",
         "Fix: reprice or ask for more money down",
-    ], size=16)
+    ], size=17)
+    add_footnote(slide, "0% promotions count at the rate the lender earns after the "
+                        "carmaker's subsidy.")
 
 
 def stress_slide(deck, r):
@@ -508,7 +545,7 @@ def stress_slide(deck, r):
         (f"{money(p['stress_base_el'])} \u2192 {money(p['stress_el'])}",
          {"size": 24, "bold": True, "color": ORANGE}),
         (f"A hard decline cutoff is not the answer: the profit-maximizing rule "
-         f"still approves {pct(cut['test_approval_rate'], 0)} of loans.",
+         f"still approves {pct(cut['test_approval_rate'])} of loans.",
          {"size": 15}),
     ])
     add_footnote(slide, "Expected loss as a share of dollars lent, by credit tier.")
@@ -565,10 +602,12 @@ def recommendation_slide(deck, r):
     slide = new_slide(
         deck, "Recommendations",
         "Tie each recommendation back to the slide that supports it.")
+    cars = r.tables["pricing_by_condition"].set_index("condition")
     rows = [["Action", "Why"],
-            ["Check each APR against the model's break-even APR",
-             f"Underpriced 2024 loans returned "
-             f"{signed_pct(r.pricing['underpriced_return'])} a year"],
+            ["Check each APR against break-even, new cars first",
+             f"Underpriced loans returned "
+             f"{signed_pct(r.pricing['underpriced_return'])} a year; "
+             f"{pct(cars.loc['New', 'share_of_underpriced'], 0)} were new cars"],
             ["Limit loan-to-value for subprime borrowers",
              f"Subprime at 110%+ LTV defaulted at "
              f"{pct(ltv.loc['Subprime', '110%+'], 0)}"],
@@ -599,15 +638,53 @@ def limits_slide(deck, r):
         "inference)",
         "24-month window misses later defaults on long loans",
         "In 2024 a lender could not yet see how late-2023 loans turned out",
-        "Flat funding cost; no unemployment or interest-rate variables",
+        "Returns ignore the extra capital that risky loans require",
     ], size=17)
     add_text(slide, (6.9, 1.75, 5.8, 0.45), ["Next steps"], size=20, bold=True,
              color=BLUE)
     add_bullets(slide, (6.9, 2.35, 5.8, 4.4), [
-        "Test the pipeline on a public lending dataset",
+        "Test on the loan-level files lenders publish through the SEC",
         "Compare with gradient boosting",
         "Survival model for when default happens",
-        "Fair-lending testing across protected groups",
+        "Fair-lending tests beyond age (race and sex are not in the data)",
+    ], size=17)
+
+
+def benchmark_slide(deck, r):
+    slide = new_slide(
+        deck, "Appendix: the simulation is close to published market figures",
+        "Backup slide for the question 'how realistic is your data?' The last row "
+        "is rough: mine counts loans, the New York Fed measures balances.")
+    rows = [["2024 loans", "Simulated", "Published"],
+            *[row[:3] for row in benchmark_rows(r)]]
+    add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [2.2, 1, 1], size=16)
+    add_footnote(slide, "Published: Experian (Q3 2024) and New York Fed (Q4 2024). "
+                        "Links are in the report.")
+
+
+def fairness_slide(deck, r):
+    ages = r.tables["fair_lending_age"]
+    young, old = ages.iloc[0], ages.iloc[-1]
+    slide = new_slide(
+        deck, "Appendix: accurate at every age, but the rules land unevenly",
+        "Backup slide for fair-lending questions. Impact ratio = a group's share "
+        "with the better outcome (not reviewed, not repriced) divided by the best "
+        "group's share. Below 0.80 deserves a closer look.")
+    rows = [["Age", "Loans", "Predicted default", "Actual default",
+             "Sent to review", "Impact ratio", "Repriced", "Impact ratio"]]
+    for row in ages.itertuples():
+        rows.append([row.age_band, count(row.loans), pct(row.predicted_default),
+                     pct(row.actual_default), pct(1 - row.not_reviewed, 0),
+                     f"{row.not_reviewed_ratio:.2f}", pct(1 - row.not_repriced, 0),
+                     f"{row.not_repriced_ratio:.2f}"])
+    add_table(slide, (0.6, 1.8, 12.1, 2.7), rows,
+              [1.1, 0.9, 1.5, 1.3, 1.3, 1.1, 1, 1.1], size=16)
+    add_bullets(slide, (0.6, 4.8, 12.1, 2.0), [
+        "Predicted rates are within the margin of error of actual rates in every band",
+        f"Review rule: catches {pct(1 - young['not_reviewed'], 0)} of borrowers under "
+        "25, so its impact ratio is below the 0.80 warning line",
+        f"Repricing: reaches {pct(1 - old['not_repriced'], 0)} of borrowers 62 or "
+        "older, who hold more thin-margin super prime loans",
     ], size=17)
 
 
@@ -616,8 +693,9 @@ def build_deck(results):
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
     for make in [title_slide, summary_slide, approach_slide, tier_slide,
                  within_tier_slide, model_slide, driver_slide, decile_slide,
-                 loss_slide, pricing_slide, stress_slide, early_slide,
-                 dashboard_slide, recommendation_slide, limits_slide]:
+                 loss_slide, example_slide, pricing_slide, stress_slide,
+                 early_slide, dashboard_slide, recommendation_slide, limits_slide,
+                 benchmark_slide, fairness_slide]:
         make(deck, results)
     properties = deck.core_properties
     properties.title = "Credit Risk Modeling and Portfolio Insights for Auto Financing"

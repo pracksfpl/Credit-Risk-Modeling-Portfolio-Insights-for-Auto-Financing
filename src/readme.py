@@ -3,7 +3,7 @@
 import re
 
 from src import config
-from src.results import load_results, money, pct, signed_pct
+from src.results import join_words, load_results, money, pct, signed_pct
 
 START, END = "<!-- results:start -->", "<!-- results:end -->"
 
@@ -14,7 +14,8 @@ def results_block(r):
         label = f"**{name}**" if name == r.champion_name else name
         rows.append(f"| {label} | {m['auc']:.3f} | {m['ks']:.3f} | {m['brier']:.4f} |")
     p, pr = r.portfolio, r.pricing
-    drivers = ", ".join(x.lower() for x in r.importance["label"].head(4))
+    drivers = join_words(x.lower() for x in r.importance["label"].head(4))
+    new = r.tables["pricing_by_condition"].set_index("condition").loc["New"]
     bullets = [
         f"- **Strongest predictors:** {drivers}.",
         f"- **Ranking power:** the riskiest 20% of loans hold "
@@ -22,7 +23,9 @@ def results_block(r):
         f"- **Pricing:** {pct(pr['underpriced_share'], 0)} of 2024 loans were "
         f"priced below the model's break-even APR and returned "
         f"{signed_pct(pr['underpriced_return'])} a year, against "
-        f"{signed_pct(pr['priced_return'])} for the rest.",
+        f"{signed_pct(pr['priced_return'])} for the rest. "
+        f"{pct(new['share_of_underpriced'], 0)} of the underpriced loans were for "
+        f"new cars.",
         f"- **Concentration:** subprime tiers are "
         f"{pct(p['subprime_share_of_originations'])} of dollars lent and "
         f"{pct(p['subprime_share_of_expected_loss'])} of expected loss.",

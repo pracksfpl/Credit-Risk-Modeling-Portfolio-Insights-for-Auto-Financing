@@ -49,10 +49,16 @@ def make_pipeline(model, numeric=NUMERIC_FEATURES, categorical=CATEGORICAL_FEATU
         ("curve", SplineTransformer(n_knots=4, knots="quantile", include_bias=False)),
         ("scale", StandardScaler()),
     ])
+    # Scale the 0/1 columns too. Otherwise the penalty shrinks small groups (gig
+    # workers, retirees) far more than other features and misstates their risk.
+    category_steps = Pipeline([
+        ("encode", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+        ("scale", StandardScaler()),
+    ])
     preprocess = ColumnTransformer([
         ("num", numeric_steps, numeric),
         ("curve", curve_steps, list(splines)),
-        ("cat", OneHotEncoder(handle_unknown="ignore"), categorical),
+        ("cat", category_steps, categorical),
     ])
     return Pipeline([("prep", preprocess), ("model", model)])
 
@@ -72,7 +78,7 @@ def model_grid():
         "forest": (
             RandomForestClassifier(n_estimators=400, random_state=seed), [],
             {"model__min_samples_leaf": [10, 25, 50, 100],
-             "model__max_features": ["sqrt", 0.3]},
+             "model__max_features": ["sqrt", 0.3, 0.5]},
         ),
     }
 

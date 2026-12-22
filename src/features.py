@@ -19,9 +19,8 @@ TARGET = "default_24m"
 
 NUMERIC_FEATURES = [
     "credit_score", "log_income", "employment_length_years",
-    "credit_history_years", "num_delinquencies_2y", "num_open_accounts",
-    "recent_inquiries", "revolving_utilization", "first_time_buyer",
-    "term_months",
+    "num_delinquencies_2y", "num_open_accounts", "recent_inquiries",
+    "revolving_utilization", "term_months",
     "pti_ratio", "dti_ratio", "ltv",
     "vehicle_age_years", "depreciation_rate", "months_underwater",
 ]
@@ -30,13 +29,17 @@ CATEGORICAL_FEATURES = [
 ]
 EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
 
+# Tied to age and no help to accuracy (src/fair_lending.py checks both).
+AGE_PROXIES = ["credit_history_years", "first_time_buyer"]
+
 # Deliberately left out of the models:
 #   age  - protected under the Equal Credit Opportunity Act
+#   AGE_PROXIES - would bring age back in indirectly
 #   apr, lender_apr - set *by* the lender's own risk view, so using them would
 #       be circular
-#   down_payment_pct - nearly the mirror image of ltv (correlation -0.90)
-#   loan_amount and projected_ltv_24m - mostly duplicated PTI/income and
-#       months_underwater (variance inflation factors of 8 and 19)
+#   down_payment_pct - nearly the mirror image of ltv
+#   loan_amount and projected_ltv_24m - mostly repeat PTI/income and
+#       months_underwater (high variance inflation factors)
 
 
 def load_raw():
@@ -112,7 +115,6 @@ def build_features(tables):
     df["monthly_income"] = df["annual_income"] / 12
     df["log_income"] = np.log(df["annual_income"])
     df["pti_ratio"] = df["monthly_payment"] / df["monthly_income"]
-    df["pre_loan_dti"] = df["existing_monthly_debt"] / df["monthly_income"]
     df["dti_ratio"] = ((df["existing_monthly_debt"] + df["monthly_payment"])
                        / df["monthly_income"])
 

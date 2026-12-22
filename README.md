@@ -16,16 +16,16 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 | Model (tested on 2024 loans) | AUC | KS | Brier |
 |---|---|---|---|
-| **Logistic Regression** | 0.774 | 0.416 | 0.0552 |
-| Random Forest | 0.767 | 0.405 | 0.0553 |
-| Credit score only | 0.753 | 0.389 | 0.0556 |
+| **Logistic Regression** | 0.777 | 0.434 | 0.0556 |
+| Random Forest | 0.774 | 0.440 | 0.0560 |
+| Credit score only | 0.761 | 0.403 | 0.0562 |
 
-- **Strongest predictors:** credit score, debt-to-income, loan-to-value, payment-to-income.
-- **Ranking power:** the riskiest 20% of loans hold 56% of defaults.
-- **Pricing:** 11% of 2024 loans were priced below the model's break-even APR and returned -1.2% a year, against +3.0% for the rest.
-- **Concentration:** subprime tiers are 6.7% of dollars lent and 25.0% of expected loss.
-- **Stress test:** expected loss rises from $11.5M to $17.2M.
-- **Early warning:** adding six months of payment history lifts AUC from 0.768 to 0.791 on loans still open.
+- **Strongest predictors:** credit score, debt-to-income, payment-to-income and employment type.
+- **Ranking power:** the riskiest 20% of loans hold 57% of defaults.
+- **Pricing:** 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year, against +3.1% for the rest. 84% of the underpriced loans were for new cars.
+- **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
+- **Stress test:** expected loss rises from $12.1M to $17.8M.
+- **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.799 on loans still open.
 
 <!-- results:end -->
 
@@ -58,9 +58,11 @@ a rerun reproduces the same tables, figures and documents.
 |---|---|---|
 | Simulate 15,000 loans with monthly payments | `src/generate_data.py` | `data/raw/` |
 | Validate data and engineer features | `src/validate.py`, `src/features.py` | `data/processed/` |
+| Compare the simulation with published market figures | `src/benchmarks.py` | `outputs/tables/` |
 | Tune logistic regression and random forest | `src/train.py` | `models/` |
 | Out-of-time evaluation and interpretation | `src/evaluate.py` | `outputs/tables/`, `outputs/metrics.json` |
 | Expected loss, pricing, cutoff, stress test | `src/portfolio.py` | `outputs/tables/` |
+| Fair-lending check by age | `src/fair_lending.py` | `outputs/tables/` |
 | Charts | `src/visualize.py` | `outputs/figures/` |
 | Power BI project, checked without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py` | `dashboard/` |
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |
@@ -76,12 +78,14 @@ in [`src/config.py`](src/config.py). Column definitions are in the
 - **Split:** trained on 2022-2023 originations, tested on 2024 (out-of-time).
 - **Features:** payment-to-income, debt-to-income, loan-to-value, expected
   depreciation and projected months of negative equity, plus credit-file and
-  employment fields. Age is excluded (fair lending) and so is APR (it already
-  reflects the lender's view of risk).
+  employment fields. Left out on purpose: age and two features tied to it (fair
+  lending), and APR (it already reflects the lender's view of risk).
 - **Models:** tuned on 5-fold cross-validation log loss, so the probabilities
   can be used in dollar calculations.
 - **Loss:** expected loss = PD x LGD x EAD, with LGD and EAD estimated from
   training-vintage defaults.
+- **Realism:** average loan size, payment, APR, prime share and delinquency for
+  2024 are compared with Experian and New York Fed figures in the report.
 
 ## Power BI dashboard
 
@@ -92,7 +96,8 @@ three pages: portfolio overview, risk drivers, and loss and pricing.
 `python -m src.validate_dashboard` checks the project files against the
 required properties of Microsoft's schemas and confirms every visual's field
 exists in the model. The pipeline runs this check itself and never launches
-Power BI.
+Power BI. Add `--online` to also check every file against Microsoft's complete
+published schemas.
 
 ## Tests
 
@@ -101,7 +106,8 @@ python -m pytest
 ```
 
 The tests cover the loan math (including 0% APR), data validation, leakage
-guards, the dashboard files and the slide layout and numbers.
+guards, the dashboard files and the slide layout. They also check that the report
+quotes the pipeline's numbers and that its written claims still hold.
 
 ## Limitations
 

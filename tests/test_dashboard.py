@@ -1,12 +1,15 @@
 """The Power BI project must pass its file checks (no Power BI needed)."""
 
+import io
 import json
 import shutil
 
+import pandas as pd
 import pytest
 
 from src import config
-from src.validate_dashboard import validate
+from src.utils import load_metrics
+from src.validate_dashboard import embedded_csv, validate
 
 pytestmark = pytest.mark.skipif(
     not (config.DASHBOARD_DIR / "AutoLoanRisk.pbip").exists(),
@@ -15,6 +18,19 @@ pytestmark = pytest.mark.skipif(
 
 def test_dashboard_files_are_valid():
     assert validate() == []
+
+
+def test_dashboard_data_adds_up_to_the_report():
+    tmdl = next(config.DASHBOARD_DIR.rglob("Loans.tmdl")).read_text(encoding="utf-8")
+    loans = pd.read_csv(io.StringIO(embedded_csv(tmdl)))
+    report = load_metrics()["portfolio"]
+    assert len(loans) == report["loans"]
+    assert loans["Defaulted"].mean() == pytest.approx(report["default_rate"])
+    for column, name in [("Loan Amount", "originations"),
+                         ("Expected Loss Amount", "expected_loss"),
+                         ("Net Loss Amount", "net_loss"),
+                         ("Profit Amount", "profit")]:
+        assert loans[column].sum() == pytest.approx(report[name], rel=1e-4)
 
 
 @pytest.fixture

@@ -245,25 +245,6 @@ def feature_importance():
     save(fig, "feature_importance")
 
 
-def odds_ratio_plot():
-    table = load_table("odds_ratios")
-    table = table[table["p_value"] < 0.05].sort_values("odds_ratio")
-    fig, ax = plt.subplots(figsize=(8, 0.34 * len(table) + 1.4))
-    positions = np.arange(len(table))
-    ax.hlines(positions, table["ci_low"], table["ci_high"], color=BLUE, linewidth=2)
-    ax.plot(table["odds_ratio"], positions, "o", color=BLUE, markersize=7)
-    ax.axvline(1, color=INK, linewidth=1)
-    ax.set_xscale("log")
-    ticks = [0.5, 0.75, 1, 1.5, 2, 2.5]
-    ax.set_xticks(ticks, [str(t) for t in ticks])
-    ax.minorticks_off()
-    ax.set_yticks(positions, table["label"])
-    ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Odds ratio (95% CI), log scale.  Right of 1 = higher default odds")
-    ax.set_title("Statistically significant effects (p < 0.05)")
-    save(fig, "odds_ratios")
-
-
 def decile_chart():
     table = load_table("deciles")
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
@@ -376,7 +357,7 @@ def stress_chart():
 
 CHARTS = [default_by_tier, risk_heatmaps, segment_defaults, negative_equity,
           vintage_curves, roc_and_precision_recall, calibration,
-          feature_importance, odds_ratio_plot, decile_chart, loss_concentration,
+          feature_importance, decile_chart, loss_concentration,
           return_by_tier_and_band, cutoff_tradeoff, stress_chart]
 
 
