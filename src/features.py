@@ -1,0 +1,163 @@
+"""Join the raw tables and engineer model features.
+
+Output: data/processed/model_dataset.csv (one row per loan).
+
+Two kinds of features:
+  * origination features - known on the day the loan is approved
+  * early-behavior features - from the first 6 months of payments, used only
+    by the early-warning model
+"""
+
+import numpy as np
+import pandas as pd
+
+from src import config, finance
+from src.generate_data import score_to_tier
+from src.validate import validate_tables
+
+TARGET = "default_24m"
+
+NUMERIC_FEATURES = [
+    "credit_score", "log_income", "employment_length_years",
+    "credit_history_years", "num_delinquencies_2y", "num_open_accounts",
+    "recent_inquiries", "revolving_utilization", "first_time_buyer",
+    "loan_amount", "term_months",
+    "pti_ratio", "dti_ratio", "ltv",
+    "vehicle_age_years", "depreciation_rate", "projected_ltv_24m",
+    "months_underwater",
+]
+CATEGORICAL_FEATURES = [
+    "employment_type", "home_ownership", "vehicle_class", "condition", "channel",
+]
+EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
+
+# Deliberately left out of the models:
+#   age  - protected under the Equal Credit Opportunity Act
+#   apr  - set *by* the lender's own risk view, so using it would be circular
+#   down_payment_pct - nearly the mirror image of ltv (correlation -0.90)
+
+
+def load_raw():
+    names = ["borrowers", "vehicles", "loans", "payments", "recoveries"]
+    missing = [n for n in names if not (config.RAW_DIR / f"{n}.csv").exists()]
+    if missing:
+        raise FileNotFoundError(
+            f"Missing raw data {missing}. Run: python run_pipeline.py")
+    return {n: pd.read_csv(config.RAW_DIR / f"{n}.csv") for n in names}
+
+
+def months_underwater(loans, vehicles):
+    """Months over the life of the loan where the balance exceeds the car's value.
+
+    Compares the amortization schedule with the depreciation guide.
+    """
+    months = np.arange(1, loans["term_months"].max() + 1)
+    amount = loans["loan_amount"].to_numpy()[:, None]
+    apr = loans["apr"].to_numpy()[:, None]
+    term = loans["term_months"].to_numpy()[:, None]
+    balance = finance.remaining_balance(amount, apr, term, months)
+
+    vclass = vehicles["vehicle_class"].to_numpy()[:, None]
+    age = vehicles["vehicle_age_years"].to_numpy()[:, None]
+    value = finance.projected_value(
+        vehicles["market_value"].to_numpy()[:, None], vclass, age, months)
+
+    return ((balance > value) & (months <= term)).sum(axis=1)
+
+
+def target_from_payments(payments):
+    """Default flag and timing for each loan, taken from its payment history."""
+    bad = payments[payments["days_past_due"] >= config.DEFAULT_DPD]
+    default_month = bad.groupby("loan_id")["month_on_book"].min()
+    payoff = payments[payments["paid_off"] == 1]
+    payoff_month = payoff.groupby("loan_id")["month_on_book"].min()
+    return default_month, payoff_month
+
+
+def early_behavior(payments):
+    """Summaries of the first EARLY_WINDOW months of each loan."""
+    early = payments[payments["month_on_book"] <= config.EARLY_WINDOW]
+    grouped = early.assign(late=early["days_past_due"] > 0).groupby("loan_id")
+    summary = grouped.agg(
+        early_late_months=("late", "sum"),
+        early_max_dpd=("days_past_due", "max"),
+        paid=("amount_paid", "sum"),
+        due=("scheduled_payment", "sum"),
+    )
+    summary["early_paid_ratio"] = (summary["paid"] / summary["due"]).clip(upper=1.5)
+    return summary[EARLY_FEATURES]
+
+
+def assign_segment(df):
+    """Plain-English borrower segments for reporting (first match wins)."""
+    return np.select(
+        [df["first_time_buyer"] == 1,
+         df["employment_type"] == "Retired",
+         df["employment_type"].isin(["Self-Employed", "Gig/Contract"]),
+         df["employment_type"] == "Hourly",
+         df["annual_income"] >= 100_000],
+        ["First-Time Buyer", "Retired", "Self-Employed / Gig",
+         "Hourly Wage", "High-Income Salaried"],
+        default="Core Salaried",
+    )
+
+
+def build_features(tables):
+    validate_tables(tables)
+    df = (tables["loans"]
+          .merge(tables["borrowers"], on="borrower_id", validate="one_to_one")
+          .merge(tables["vehicles"], on="vehicle_id", validate="one_to_one"))
+
+    # Affordability
+    df["monthly_income"] = df["annual_income"] / 12
+    df["log_income"] = np.log(df["annual_income"])
+    df["pti_ratio"] = df["monthly_payment"] / df["monthly_income"]
+    df["pre_loan_dti"] = df["existing_monthly_debt"] / df["monthly_income"]
+    df["dti_ratio"] = ((df["existing_monthly_debt"] + df["monthly_payment"])
+                       / df["monthly_income"])
+
+    # Collateral
+    df["ltv"] = df["loan_amount"] / df["market_value"]
+    df["down_payment_pct"] = df["down_payment"] / (df["loan_amount"] + df["down_payment"])
+    vclass = df["vehicle_class"].to_numpy()
+    age = df["vehicle_age_years"].to_numpy()
+    # Share of value the guide expects the car to lose over the next year.
+    df["depreciation_rate"] = 1 - (finance.retention(vclass, age + 1)
+                                   / finance.retention(vclass, age))
+    value_24 = finance.projected_value(df["market_value"], vclass, age, 24)
+    balance_24 = finance.remaining_balance(df["loan_amount"], df["apr"],
+                                           df["term_months"], 24)
+    df["projected_ltv_24m"] = balance_24 / value_24
+    # Uses the raw table order, which matches df after the one-to-one merges.
+    df["months_underwater"] = months_underwater(df, df)
+
+    # Outcome
+    default_month, payoff_month = target_from_payments(tables["payments"])
+    df["default_month"] = df["loan_id"].map(default_month)
+    df["payoff_month"] = df["loan_id"].map(payoff_month)
+    df[TARGET] = df["default_month"].notna().astype(int)
+
+    # Early behavior (only meaningful for loans still open after the window)
+    df = df.merge(early_behavior(tables["payments"]), left_on="loan_id",
+                  right_index=True, how="left")
+    closed_early = ((df["default_month"] <= config.EARLY_WINDOW)
+                    | (df["payoff_month"] <= config.EARLY_WINDOW))
+    df["open_after_early_window"] = (~closed_early).astype(int)
+
+    # Reporting groups
+    df["vintage"] = pd.to_datetime(df["origination_date"]).dt.year
+    df["credit_tier"] = score_to_tier(df["credit_score"].to_numpy())
+    df["borrower_segment"] = assign_segment(df)
+    return df
+
+
+def main():
+    config.ensure_dirs()
+    df = build_features(load_raw())
+    df.to_csv(config.PROCESSED_DIR / "model_dataset.csv", index=False)
+    print(f"  model_dataset: {len(df):,} loans, "
+          f"default rate {df[TARGET].mean():.2%}")
+
+
+if __name__ == "__main__":
+    main()
