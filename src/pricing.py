@@ -175,7 +175,7 @@ def charge_break_even(loans, model):
     """The same loans with every APR moved to break-even.
 
     A higher payment takes more of the borrower's income, so the default probability
-    rises too, and some payments pass the lender's own limits.
+    rises too, and some loans pass the lender's own limits.
     """
     new = loans.assign(apr=loans["apr"] - loans["margin"])
     new["monthly_payment"] = finance.monthly_payment(
@@ -183,5 +183,6 @@ def charge_break_even(loans, model):
     new = new.assign(**payment_ratios(new), months_underwater=months_underwater(new))
     new["pd"] = model.predict_proba(new[NUMERIC_FEATURES + CATEGORICAL_FEATURES])[:, 1]
     new["over_limit"] = ((new["pti_ratio"] > config.MAX_PTI)
-                         | (new["dti_ratio"] > config.MAX_DTI))
+                         | (new["dti_ratio"] > config.MAX_DTI)
+                         | (new["apr"] > config.MAX_APR))
     return new

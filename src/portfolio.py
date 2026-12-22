@@ -156,7 +156,6 @@ def save_segment_tables(df, payments):
     save_table(segment_summary(df, ["credit_tier", "trade_in"]), "tier_by_trade_in")
     save_heatmap(df, pd.cut(df["pti_ratio"], PTI_BINS, labels=PTI_LABELS), "pti")
     save_heatmap(df, "ltv_band", "ltv")
-    save_table(vintage_curves(df), "vintage_curves")
     save_table(roll_rates(payments), "roll_rates")
     save_table(vehicle_risk(df), "vehicle_risk")
 
@@ -167,13 +166,13 @@ def save_segment_tables(df, payments):
 def analyze_losses(df, test, recoveries, loss_model):
     """Portfolio totals, the 2024 back-test and the stress test."""
     save_table(backtest_by_tier(test), "backtest_by_tier")
-    stress, stress_totals = stress_test(df, recoveries)
+    stress, stress_totals = stress_test(df, loss_model)
     save_table(stress, "stress_test")
     loss_interval = bootstrap_interval(test[["net_loss"]],
                                        lambda sample: sample["net_loss"].sum())
     _, vintage_p_value, _, _ = chi2_contingency(pd.crosstab(df["vintage"], df[TARGET]))
 
-    default_month, lgd_line = loss_model
+    default_month, auction_share = loss_model
     total, expected = df["loan_amount"].sum(), df["expected_loss"].sum()
     subprime = df[df["credit_tier"].isin(["Deep Subprime", "Subprime"])]
     by_condition = test.groupby("condition")
@@ -191,7 +190,7 @@ def analyze_losses(df, test, recoveries, loss_model):
         "profit": df["profit"].sum(),
         "annual_return": annual_return(df),
         "avg_lgd": loss_given_default(recoveries).mean(),
-        "lgd_per_10pt_ltv": lgd_line.coef_[0] / 10,
+        "auction_share_of_value": auction_share,
         "payments_before_default": default_month - MISSED_PAYMENTS,
         "subprime_share_of_originations": subprime["loan_amount"].sum() / total,
         "subprime_share_of_expected_loss": subprime["expected_loss"].sum() / expected,

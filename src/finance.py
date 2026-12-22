@@ -1,6 +1,7 @@
 """Small loan and vehicle helpers shared by the generator, features and analysis."""
 
 import numpy as np
+import pandas as pd
 
 from src import config
 
@@ -40,6 +41,17 @@ def remaining_balance(principal, apr, term_months, payments_made):
     with_interest = principal * growth - payment * (growth - 1) / safe_rate
     balance = np.where(rate == 0, principal - payment * k, with_interest)
     return np.maximum(balance, 0.0)
+
+
+def used_car_prices():
+    """Used-car prices by month, where 1 is the average for 2024.
+
+    This is the price index of the Bureau of Labor Statistics. Prices peaked in the middle
+    of 2022 and then fell for two years.
+    """
+    table = pd.read_csv(config.EXTERNAL_DIR / "used_car_prices.csv")
+    prices = pd.Series(table["index"].to_numpy(), pd.PeriodIndex(table["month"], freq="M"))
+    return prices / prices["2024"].mean()
 
 
 def retention(vehicle_class, age_years):

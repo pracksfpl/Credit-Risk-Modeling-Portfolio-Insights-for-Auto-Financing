@@ -1,13 +1,13 @@
 measure,unit,simulated,published,source
-30 days late in a typical month,percent,0.0314312,0.0317,experian
-60 days late in a typical month,percent,0.00920211,0.0099,experian
-"60 days late, used cars / new cars",times,2.53546,2,experian
-"60 days late, compacts and sedans / SUVs",times,1.89025,1.76106,experian
-"60 days late, pickups / SUVs",times,0.95334,0.902655,experian
-"Reaching 90+ days late, per year",percent,0.0297065,0.0296,new york fed
-"Ever 60+ days late, credit score up to 620",percent,0.236576,0.27,cfpb
-"Paid off early, first 12 months",percent,0.170333,0.15,prepayments
-"Paid off early, months 13-24 of 72-month loans",percent,0.155481,0.182,prepayments
-"Recovered after a default, credit score above 660",percent,0.443261,0.4938,kbra
-"Recovered after a default, credit score up to 600",percent,0.39979,0.3614,kbra
-Average debt left after the car is sold,dollars,13773,11340,repossessions
+30 days late in a typical month,percent,0.0309551,0.0317,experian
+60 days late in a typical month,percent,0.00968084,0.0099,experian
+"60 days late, used cars / new cars",times,2.33365,2,experian
+"60 days late, compacts and sedans / SUVs",times,2.02913,1.76106,experian
+"60 days late, pickups / SUVs",times,1.12049,0.902655,experian
+"Reaching 90+ days late, per year",percent,0.0299128,0.0296,new york fed
+"Ever 60+ days late, credit score up to 620",percent,0.244473,0.27,cfpb
+"Paid off early, first 12 months",percent,0.166467,0.15,prepayments
+"Paid off early, months 13-24 of 72-month loans",percent,0.154328,0.182,prepayments
+"Recovered after a default, credit score above 660",percent,0.411093,0.4938,kbra
+"Recovered after a default, credit score up to 600",percent,0.392961,0.3614,kbra
+Average debt left after the car is sold,dollars,14511.7,11340,repossessions

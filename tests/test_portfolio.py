@@ -3,11 +3,13 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.metrics import roc_auc_score
 
 from src import config, finance
-from src.evaluate import decile_table, population_stability
+from src.evaluate import decile_table, fast_auc, population_stability
 from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
-from src.losses import loss_given_default, loss_on_default, position_at_default
+from src.losses import (expected_loss, fit_loss_model, loss_given_default,
+                        loss_on_default, position_at_default)
 from src.portfolio import vehicle_risk
 from src.pricing import (break_even_apr, charge_break_even, cutoff_curve,
                          realized_economics, return_summary)
@@ -20,6 +22,7 @@ def recoveries():
         "loan_id": ["A", "B", "C"],
         "default_month": [5, 9, 12],
         "balance_at_default": [10_000.0, 10_000.0, 10_000.0],
+        "vehicle_value": [10_000.0, 16_000.0, 8_000.0],
         "auction_proceeds": [5_000.0, 12_000.0, 0.0],
         "collection_costs": [900.0, 900.0, 900.0],
     })
@@ -32,20 +35,41 @@ def test_loss_after_auction_and_fees(recoveries):
     assert loss_given_default(recoveries).tolist() == pytest.approx([0.59, 0, 1.09])
 
 
-def test_lower_auction_prices_raise_the_loss(recoveries):
-    assert loss_on_default(recoveries, 0.20).tolist() == [6_900, 1_300, 10_900]
+def test_loss_model_learns_from_training_vintages_only(recoveries):
+    """A and B sold for $17,000 when they were worth $26,000. C is a 2024 loan."""
+    loans = pd.DataFrame({"loan_id": ["A", "B", "C"], "vintage": [2022, 2023, 2024]})
+    assert fit_loss_model(loans, recoveries) == (7, pytest.approx(17 / 26))
 
 
-def test_position_at_default():
-    """A 0% loan of $24,000 over 48 months that defaults in month 15 has made 12
-    payments of $500. A two-year-old SUV loses 10.4% a year, less 3% inflation."""
-    loan = pd.DataFrame({"loan_amount": [24_000.0], "apr": [0.0], "term_months": [48],
+@pytest.fixture
+def suv_loan():
+    """$24,000 over 48 months at 0%: the payment is $500."""
+    return pd.DataFrame({"loan_amount": [24_000.0], "apr": [0.0], "term_months": [48],
                          "market_value": [20_000.0], "vehicle_class": ["SUV"],
                          "vehicle_age_years": [2]})
-    balance, ltv = position_at_default(loan, 15)
+
+
+def test_position_at_default(suv_loan):
+    """A default in month 15 comes after 12 payments. A two-year-old SUV loses 10.4% a
+    year, less 3% inflation."""
+    balance, value = position_at_default(suv_loan, 15)
     assert balance[0] == pytest.approx(18_000)
-    value = 20_000 * ((1 - 0.104) * 1.03) ** 1.25
-    assert ltv[0] == pytest.approx(18_000 / value)
+    assert value[0] == pytest.approx(20_000 * ((1 - 0.104) * 1.03) ** 1.25)
+
+
+def test_expected_loss_is_pd_times_lgd_times_ead(suv_loan):
+    """The auction brings in half of what the car is worth, less the $900 of fees."""
+    _, value = position_at_default(suv_loan, 15)
+    result = expected_loss(suv_loan, 0.10, (15, 0.5)).iloc[0]
+    assert result["ead"] == pytest.approx(18_000)
+    assert result["lgd"] == pytest.approx((18_900 - 0.5 * value[0]) / 18_000)
+    assert result["expected_loss"] == pytest.approx(0.10 * (18_900 - 0.5 * value[0]))
+    # With auction prices 20% lower, the lender gets a fifth less back.
+    shocked = expected_loss(suv_loan, 0.10, (15, 0.5), price_shock=0.20).iloc[0]
+    assert shocked["lgd"] - result["lgd"] == pytest.approx(0.1 * value[0] / 18_000)
+    # Nothing is lost when the car is worth far more than the debt.
+    assert expected_loss(suv_loan.assign(market_value=90_000.0), 0.10,
+                         (15, 0.5))["expected_loss"][0] == 0
 
 
 def test_rate_from_tier_ignores_the_vehicle():
@@ -146,6 +170,11 @@ def test_charging_the_break_even_apr_raises_the_payment_and_the_risk():
         (563.64, 608.70), abs=0.01)
     assert new["pd"] == pytest.approx(608.70 / 3_000, abs=1e-5)
     assert new["over_limit"] and not now["over_limit"]
+    # With a high income only the rate matters: 16% is allowed, 26% is above the 24.9% cap.
+    rich = loan.assign(monthly_income=30_000.0)
+    limits = [charge_break_even(rich.assign(margin=m), PaymentIsRisk())["over_limit"][0]
+              for m in (-0.10, -0.20)]
+    assert limits == [False, True]
 
 
 def test_returns_weight_loans_by_balance():
@@ -172,6 +201,14 @@ def test_approving_everyone_keeps_all_the_profit():
     curve = cutoff_curve(loans, [0.005, 0.3, 1.0]).set_index("cutoff")
     assert 0.005 not in curve.index               # nobody approved, no row
     assert curve.loc[0.3, "profit"] == 400 and curve.loc[1.0, "profit"] == -100
+
+
+def test_fast_auc_matches_scikit_learn():
+    rng = np.random.default_rng(0)
+    defaulted = pd.Series(rng.random(500) < 0.2).astype(int)
+    for scores in (rng.random(500), rng.integers(0, 5, 500)):    # without and with ties
+        assert fast_auc(defaulted, pd.Series(scores)) == pytest.approx(
+            roc_auc_score(defaulted, scores))
 
 
 def test_deciles_and_stability_index():

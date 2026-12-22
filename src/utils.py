@@ -1,6 +1,7 @@
 """Small shared helpers."""
 
 import json
+import time
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,19 @@ def _plain(value):
     return float(f"{value:.10g}") if isinstance(value, float) else value
 
 
+def write_text(path, text, tries=10):
+    """Write a text file. Windows can refuse for a moment while another program, such as a
+    virus scanner, reads the last version, so this tries a few times."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(tries):
+        try:
+            return path.write_text(text, encoding="utf-8", newline="\n")
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(0.3)
+
+
 def save_metrics(section, values):
     """Write one section of outputs/metrics.json, keeping the other sections.
 
@@ -28,9 +42,7 @@ def save_metrics(section, values):
     """
     metrics = load_metrics() if config.METRICS_FILE.exists() else {}
     metrics[section] = _plain(values)
-    config.METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(metrics, indent=2)
-    config.METRICS_FILE.write_text(text + "\n", encoding="utf-8", newline="\n")
+    write_text(config.METRICS_FILE, json.dumps(metrics, indent=2) + "\n")
 
 
 def load_metrics():
@@ -38,9 +50,8 @@ def load_metrics():
 
 
 def save_table(frame, name, index=False):
-    config.TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(config.TABLE_DIR / f"{name}.csv", index=index, float_format="%.6g",
-                 lineterminator="\n")
+    text = frame.to_csv(index=index, float_format="%.6g", lineterminator="\n")
+    write_text(config.TABLE_DIR / f"{name}.csv", text)
 
 
 def load_table(name):

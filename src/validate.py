@@ -52,6 +52,7 @@ def validate_tables(tables):
     check((vehicles["market_value"] > 0).all(), "vehicle value must be positive")
     check((payments["amount_paid"] >= 0).all(), "negative payment amount")
     check(payments["days_past_due"].isin(VALID_DPD).all(), "unexpected DPD bucket")
+    check((recoveries["vehicle_value"] > 0).all(), "repossessed car without a value")
     check((recoveries["auction_proceeds"] >= 0).all(), "negative auction proceeds")
 
     # Loan math: stored payment must match the amortization formula.

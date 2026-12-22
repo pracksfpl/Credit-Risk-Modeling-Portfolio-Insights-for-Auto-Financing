@@ -1,10 +1,12 @@
-"""A step whose output file is in use gets one more try."""
+"""Files that another program is using for a moment do not stop the pipeline."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from run_pipeline import run_step
+from src.utils import write_text
 
 
 def failing_step(failures):
@@ -19,7 +21,24 @@ def failing_step(failures):
     return SimpleNamespace(main=main, tries=tries)
 
 
-def test_a_failed_write_is_tried_again():
+def test_text_is_written_once_the_file_is_free(tmp_path, monkeypatch):
+    write, tries = Path.write_text, []
+
+    def locked_twice(path, *args, **kwargs):
+        tries.append("try")
+        if len(tries) <= 2:
+            raise OSError("file in use")
+        return write(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", locked_twice)
+    write_text(tmp_path / "new_folder" / "file.txt", "done")
+    assert (tmp_path / "new_folder" / "file.txt").read_text() == "done"
+    with pytest.raises(OSError):
+        tries.clear()
+        write_text(tmp_path / "file.txt", "never", tries=2)
+
+
+def test_a_failed_step_is_tried_again():
     step = failing_step(failures=1)
     run_step(step, wait=0)
     assert len(step.tries) == 2

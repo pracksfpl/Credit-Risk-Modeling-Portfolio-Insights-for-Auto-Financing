@@ -7,6 +7,7 @@ import pytest
 from src import config
 from src.features import (AGE_PROXIES, CATEGORICAL_FEATURES, EARLY_FEATURES,
                           NUMERIC_FEATURES, TARGET, build_features, early_behavior)
+from src.finance import used_car_prices
 from src.generate_data import (MAX_CAR_AGE, MAX_LTV, choose_vehicles, generate,
                                installments_paid)
 from src.validate import validate_tables
@@ -75,15 +76,49 @@ def test_underwriting_limits(features):
     assert new_cars["market_value"].quantile(0.01) > 15_000
 
 
+def cars_bought(borrowers, budget, month="2024-06"):
+    return choose_vehicles(borrowers, np.full(N, budget),
+                           pd.PeriodIndex([month] * N, freq="M"), used_car_prices(),
+                           np.random.default_rng(0))
+
+
 def test_buyers_settle_for_the_newest_car_they_can_afford(tables):
     def cars(budget):
-        return choose_vehicles(tables["borrowers"], np.full(N, budget),
-                               np.full(N, 2024), np.random.default_rng(0))
+        return cars_bought(tables["borrowers"], budget)
 
     small, large = cars(12_000.0), cars(60_000.0)
     assert small["vehicle_age_years"].mean() > large["vehicle_age_years"].mean() + 3
     within_budget = small["market_value"] <= 12_005     # prices are rounded to $10
     assert (within_budget | (small["vehicle_age_years"] == MAX_CAR_AGE)).all()
+
+
+def test_used_car_prices_cover_every_month_of_every_loan():
+    prices = used_car_prices()
+    assert prices["2024"].mean() == pytest.approx(1)
+    first = pd.Period(config.FIRST_ORIGINATION, "M")
+    last = pd.Period(config.LAST_ORIGINATION, "M") + config.PERFORMANCE_MONTHS
+    assert pd.period_range(first, last, freq="M").isin(prices.index).all()
+
+
+def test_used_cars_cost_more_when_the_index_is_high(tables):
+    """The same buyers, with money for any car, in the peak year and in 2024."""
+    peak, later = (cars_bought(tables["borrowers"], 1e9, m) for m in ("2022-06", "2024-06"))
+    ratio = peak["market_value"] / later["market_value"]
+    prices = used_car_prices()
+    used = peak["condition"] == "Used"
+    assert ratio[used].median() == pytest.approx(prices["2022-06"] / prices["2024-06"],
+                                                 rel=0.001)
+    assert (ratio[~used] == 1).all()
+
+
+def test_falling_used_car_prices_raise_default(tables):
+    """The same loans, but every used car loses 2% of its value each month."""
+    prices = used_car_prices()
+    falling = pd.Series(0.98 ** np.arange(len(prices)), prices.index)
+    worse = build_features(generate(n_loans=N, seed=7, used_prices=falling))
+    base = build_features(tables)
+    used = base["condition"] == "Used"
+    assert worse[TARGET][used].mean() > base[TARGET][used].mean() + 0.01
 
 
 def test_trade_ins(tables, features):

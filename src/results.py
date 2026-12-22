@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from src import config
+from src import config, finance
 from src.utils import load_metrics, load_table
 
 TABLES = [
@@ -25,7 +25,7 @@ TABLES = [
     "stress_test", "tier_by_risk_band", "tier_by_trade_in", "vintage_curves",
     "benchmarks", "benchmarks_by_tier", "benchmarks_by_car_age", "benchmarks_trade_in",
     "benchmarks_performance", "depreciation_guide", "fair_lending_age",
-    "robustness_draws",
+    "robustness_draws", "steady_prices",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -110,8 +110,18 @@ def load_results():
         heat_ltv=heatmap(tables, "ltv"),
         odds=significant_effects(tables["odds_ratios"], redraws),
         redraws=redraws,
+        price_change=used_car_price_changes(),
+        steady=tables["steady_prices"].mean(),
         author=config.AUTHOR,
     )
+
+
+def used_car_price_changes():
+    """Average change in used-car prices over the two years after a loan, by the year in
+    which the loan was made."""
+    prices = finance.used_car_prices()
+    change = prices.shift(-config.PERFORMANCE_MONTHS) / prices - 1
+    return change.dropna().groupby(lambda month: month.year).mean()
 
 
 def redraw_summary(draws):
@@ -155,6 +165,7 @@ def redraw_rows(results):
         "high_ltv_return": ("Return above 120% loan-to-value", signed_pct),
         "other_ltv_return": ("Return up to 120% loan-to-value", signed_pct),
         "late_payer_default_rate": ("Default rate after an early late payment", whole),
+        "early_warning_gain": ("AUC gain from six months of payments", auc_gap),
         "electric_lgd_gap": ("Loss given default, electric minus pickup (points)",
                              points),
     }

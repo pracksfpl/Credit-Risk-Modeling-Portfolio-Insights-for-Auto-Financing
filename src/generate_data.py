@@ -35,12 +35,11 @@ APR_USED = {"Deep Subprime": 0.2155, "Subprime": 0.1886, "Near Prime": 0.1392,
             "Prime": 0.0936, "Super Prime": 0.0713, "No Score": 0.1392}
 TERM_RATE_SHIFT = {36: -0.004, 48: -0.003, 60: -0.002, 72: 0.002, 84: 0.007}
 
-# Market conditions differ by origination year. Used cars cost more than the
-# depreciation guide says, most of all in 2022. The premium was tuned until the
-# average used car cost what Experian reports.
 VINTAGE_RATE_SHIFT = {2022: -0.014, 2023: -0.001, 2024: 0.0}
-VINTAGE_USED_PREMIUM = {2022: 0.11, 2023: 0.08, 2024: 0.08}
-VINTAGE_RISK_SHIFT = {2022: 0.12, 2023: 0.05, 2024: 0.0}
+
+# In 2024 used cars cost this much more than the depreciation guide says, tuned until the
+# average used car cost what Experian reports. Other months follow the price index.
+USED_PREMIUM_2024 = 0.08
 
 # Share of each vehicle class for a typical buyer, (new cars, used cars). The new-car
 # shares are based on Experian's split of new financing in 2024.
@@ -164,7 +163,7 @@ def credit_strength(borrowers):
     return (borrowers["credit_score"].fillna(640).to_numpy() - 705) / 80
 
 
-def choose_vehicles(borrowers, budget, year, rng):
+def choose_vehicles(borrowers, budget, origination, used_prices, rng):
     """Buyers have a class and an age in mind, and settle for an older car of that
     class if the price is over budget."""
     n = len(borrowers)
@@ -190,9 +189,9 @@ def choose_vehicles(borrowers, budget, year, rng):
     # The price at every age from 0 (new) up. Prices fall with age, so the number of
     # ages that cost too much is also the first age the buyer can afford.
     ages = np.arange(MAX_CAR_AGE + 1)
-    premium = np.outer(lookup(year, VINTAGE_USED_PREMIUM), ages > 0)
-    prices = (msrp[:, None] * finance.retention(vehicle_class[:, None], ages)
-              * (1 + premium))
+    prices = msrp[:, None] * finance.retention(vehicle_class[:, None], ages)
+    price_level = used_prices[origination].to_numpy()
+    prices[:, 1:] *= (1 + USED_PREMIUM_2024) * price_level[:, None]
     affordable_age = (prices > budget[:, None]).sum(axis=1)
     age_years = np.minimum(np.maximum(wanted_age, affordable_age), MAX_CAR_AGE)
 
@@ -203,7 +202,7 @@ def choose_vehicles(borrowers, budget, year, rng):
         "vehicle_id": [f"V{i:06d}" for i in range(1, n + 1)],
         "vehicle_class": vehicle_class,
         "condition": np.where(is_new, "New", "Used"),
-        "model_year": year - age_years,
+        "model_year": origination.year - age_years,
         "vehicle_age_years": age_years,
         "mileage": np.round(mileage, -1).astype(int),
         "msrp": msrp,
@@ -256,18 +255,18 @@ def choose_terms(borrowers, vehicles, amount, payment_limit, year, rng):
     longest = np.where(vehicles["vehicle_age_years"] >= 9, 72, 84)
     term = np.minimum(np.where(over_limit, 84, term), longest)
 
-    lender_apr = np.round(np.clip(apr + lookup(term, TERM_RATE_SHIFT), 0.029, 0.249), 4)
+    lender_apr = np.round(np.clip(apr + lookup(term, TERM_RATE_SHIFT), 0.029,
+                                  config.MAX_APR), 4)
     # 0% promotions on new cars for top credit. The carmaker pays the lender the
     # interest it gives up, so the lender still earns `lender_apr`.
     promo = is_new & (score > 740) & (rng.random(n) < 0.12)
     return term, np.where(promo, 0.0, lender_apr), lender_apr
 
 
-def make_vehicles_and_loans(borrowers, rng):
+def make_vehicles_and_loans(borrowers, used_prices, rng):
     n = len(borrowers)
-    months = pd.date_range(config.FIRST_ORIGINATION, config.LAST_ORIGINATION, freq="MS")
-    orig_date = months[rng.integers(0, len(months), n)]
-    year = orig_date.year.to_numpy()
+    months = pd.period_range(config.FIRST_ORIGINATION, config.LAST_ORIGINATION, freq="M")
+    origination = months[rng.integers(0, len(months), n)]
 
     # Largest payment underwriting will allow. Most buyers stop a little short of it.
     income = borrowers["annual_income"].to_numpy() / 12
@@ -280,10 +279,10 @@ def make_vehicles_and_loans(borrowers, rng):
     tier = finance.score_to_tier(borrowers["credit_score"].to_numpy())
     budget = payment_limit / finance.monthly_payment(1.10, lookup(tier, APR_USED), 72)
 
-    vehicles = choose_vehicles(borrowers, budget, year, rng)
+    vehicles = choose_vehicles(borrowers, budget, origination, used_prices, rng)
     trade_in, cost, amount = choose_amounts(borrowers, vehicles, rng)
     term, apr, lender_apr = choose_terms(
-        borrowers, vehicles, amount, payment_limit, year, rng)
+        borrowers, vehicles, amount, payment_limit, origination.year, rng)
     # A buyer who is still over the limit borrows less and pays the rest up front.
     largest_loan = payment_limit / finance.monthly_payment(1, apr, term)
     amount = np.floor(np.minimum(amount, largest_loan))
@@ -292,7 +291,7 @@ def make_vehicles_and_loans(borrowers, rng):
         "loan_id": [f"L{i:06d}" for i in range(1, n + 1)],
         "borrower_id": borrowers["borrower_id"],
         "vehicle_id": vehicles["vehicle_id"],
-        "origination_date": orig_date.strftime("%Y-%m-%d"),
+        "origination_date": origination.strftime("%Y-%m-01"),
         "channel": rng.choice(["Dealer", "Direct"], size=n, p=[0.76, 0.24]),
         "trade_in": trade_in,
         "loan_amount": amount,
@@ -372,18 +371,19 @@ def installments_paid(state, new, part_paid, rng):
     return paid
 
 
-def simulate_payments(borrowers, vehicles, loans, rng):
+def simulate_payments(borrowers, vehicles, loans, used_prices, rng):
     """Every loan's monthly payment history, until it closes or month 24."""
     n = len(loans)
     z = baseline_risk(borrowers, vehicles, loans, rng)
-    year = pd.to_datetime(loans["origination_date"]).dt.year.to_numpy()
+    origination = pd.PeriodIndex(loans["origination_date"], freq="M")
     amount, apr, term, installment = (
         loans[c].to_numpy() for c in
         ("loan_amount", "apr", "term_months", "monthly_payment"))
     vehicle_class, vehicle_age, value_at_start = (
         vehicles[c].to_numpy() for c in
         ("vehicle_class", "vehicle_age_years", "market_value"))
-    used_2022 = (year == 2022) & (vehicles["condition"].to_numpy() == "Used")
+    is_used = vehicles["condition"].to_numpy() == "Used"
+    price_at_start = used_prices[origination].to_numpy()
 
     # Chance each month of a job loss / medical bill / other income shock.
     shock_rate = lookup(borrowers["employment_type"], {
@@ -399,18 +399,20 @@ def simulate_payments(borrowers, vehicles, loans, rng):
     for month in range(1, config.PERFORMANCE_MONTHS + 1):
         shocked |= rng.random(n) < shock_rate
 
-        value = finance.projected_value(value_at_start, vehicle_class, vehicle_age,
-                                        month)
-        # The 2022 used-car price bubble deflates over the following two years.
-        value = value * np.where(used_2022, 1 - 0.09 * min(month / 24, 1), 1.0)
+        # What the lender expected the car to be worth, and what it really is worth.
+        # Used-car prices did not rise steadily: they followed the published index.
+        value = finance.projected_value(value_at_start, vehicle_class, vehicle_age, month)
+        actual_growth = used_prices[origination + month].to_numpy() / price_at_start
+        expected_growth = (1 + config.INFLATION) ** (month / 12)
+        value = np.where(is_used, value * actual_growth / expected_growth, value)
         scheduled = finance.remaining_balance(amount, apr, term, month)
         underwater = np.clip(scheduled / value - 1, 0, 0.5)
 
         seasoning = -1.1 * np.exp(-month / 4) - 0.012 * max(month - 15, 0)
-        p_miss = sigmoid(-4.30 + 0.62 * z + lookup(year, VINTAGE_RISK_SHIFT)
-                         + seasoning + 1.9 * shocked + 0.5 * underwater)
-        p_roll_30 = sigmoid(-2.32 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
-        p_roll_60 = sigmoid(-1.65 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
+        p_miss = sigmoid(-4.26 + 0.62 * z + seasoning + 1.9 * shocked
+                         + 0.5 * underwater)
+        p_roll_30 = sigmoid(-2.35 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
+        p_roll_60 = sigmoid(-1.75 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
         new = next_state(state, p_miss, p_roll_30, p_roll_60, rng)
 
         # Borrowers who are current sometimes pay off the whole loan early.
@@ -453,6 +455,7 @@ def make_recoveries(payments, rng):
         "loan_id": defaults["loan_id"].to_numpy(),
         "default_month": defaults["month_on_book"].to_numpy(),
         "balance_at_default": defaults["balance"].to_numpy(),
+        "vehicle_value": defaults["vehicle_value"].to_numpy(),
         "auction_proceeds": np.round(proceeds, 2),
         "collection_costs": float(config.REPO_COSTS),
     })
@@ -478,13 +481,18 @@ def application_view(borrowers, rng):
     return seen
 
 
-def generate(n_loans=config.N_LOANS, seed=config.RANDOM_SEED):
-    """Build every raw table and return them in a dictionary."""
+def generate(n_loans=config.N_LOANS, seed=config.RANDOM_SEED, used_prices=None):
+    """Build every raw table and return them in a dictionary.
+
+    `used_prices` replaces the published used-car prices, to see what they change.
+    """
+    if used_prices is None:
+        used_prices = finance.used_car_prices()
     rng = np.random.default_rng(seed)
     borrowers = make_borrowers(n_loans, rng)
     applications = application_view(borrowers, rng)
-    vehicles, loans = make_vehicles_and_loans(applications, rng)
-    payments = simulate_payments(borrowers, vehicles, loans, rng)
+    vehicles, loans = make_vehicles_and_loans(applications, used_prices, rng)
+    payments = simulate_payments(borrowers, vehicles, loans, used_prices, rng)
     recoveries = make_recoveries(payments, rng)
     payments = payments.drop(columns="vehicle_value")
     return {"borrowers": applications, "vehicles": vehicles, "loans": loans,

@@ -13,6 +13,7 @@ from src.results import (bands_for_tier, benchmark_rows, count, in_redraws,
                          signed_pct, underpriced_grid)
 from src.robustness import REDRAWS
 from src.train import model_grid
+from src.utils import write_text
 
 # Captions in the order the figures appear; figure() adds the numbers.
 CAPTIONS = {
@@ -21,7 +22,7 @@ CAPTIONS = {
     "risk_heatmaps": "Affordability and collateral matter within each tier.",
     "negative_equity": "The same loan is underwater far longer if the car "
                        "loses value fast.",
-    "vintage_curves": "Cumulative default by months on book.",
+    "vintage_curves": "Used-car prices, and the default rate of loans made in each year.",
     "roc_pr_curves": "ROC and precision-recall curves on the test vintage.",
     "calibration": "Predicted against actual default rate, and share of defaults "
                    "captured.",
@@ -49,6 +50,10 @@ REFERENCES = {
     "experian rates": "Experian, \"Bad Credit Car Loan Rates for November 2024\" "
     "(average rates by credit tier, second quarter of 2024). [experian.com](https://"
     "www.experian.com/blogs/ask-experian/bad-credit-car-loan-interest-rates/)",
+    "used car prices": "U.S. Bureau of Labor Statistics, Consumer Price Index for All "
+    "Urban Consumers: Used Cars and Trucks, series CUUR0000SETA02, January 2022 to "
+    "November 2026. "
+    "[fred.stlouisfed.org](https://fred.stlouisfed.org/data/CUUR0000SETA02.txt)",
     "federal reserve": "Board of Governors of the Federal Reserve System, \"A Note on "
     "Recent Dynamics of Consumer Delinquency Rates,\" FEDS Notes, November 24, 2025, "
     "data for Figure 1. [federalreserve.gov](https://www.federalreserve.gov/econres/"
@@ -128,7 +133,8 @@ def cite(source):
 def summary_section(r):
     p, pr, c, a = r.portfolio, r.pricing, r.champion, r.actions
     drivers = join_words(label.lower() for label in r.importance["label"].head(3))
-    typical = r.redraws.loc["reprice_return", "average"]
+    typical, lean = (r.redraws.loc[name, "average"]
+                     for name in ("reprice_return", "loss_ratio"))
     return f"""## Summary
 
 This project builds a model that estimates the chance an auto loan defaults
@@ -144,7 +150,7 @@ tuned to published US figures.
   {r.benchmark['auc']:.3f} for the score. The riskiest 20% of loans hold
   {pct(r.test['top_two_decile_capture'], 0)} of all defaults. The strongest predictors
   are {drivers}.
-- **Vehicle class mostly shows who buys the car.** Compacts and sedans default almost
+- **Vehicle class mostly shows who buys the car.** Compacts and sedans default about
   twice as often as SUVs, but mainly because buyers with weaker credit choose them.
 - **Losses are concentrated.** Expected loss is {money(p['expected_loss'])}
   ({pct(p['el_rate'])} of dollars lent). Subprime and deep subprime are
@@ -154,19 +160,21 @@ tuned to published US figures.
 - **Some loans are priced too low for their risk.** {pct(pr['reprice_share'], 0)} of
   2024 loans carried an APR more than a point below the model's break-even rate. They
   returned {signed_pct(pr['reprice_return'])} a year, against
-  {signed_pct(pr['priced_return'])} for the loans above break-even. They lost
-  {money(-a['reprice_profit'])}, equal to
-  {pct(-a['reprice_profit'] / a['total_profit'], 0)} of the profit on all 2024 loans.
+  {signed_pct(pr['priced_return'])} for the loans above break-even, and lost
+  {money(-a['reprice_profit'])}.
 - **The APR ignores loan-to-value, but the risk does not.** Loans above 120% returned
   {signed_pct(pr['high_ltv_return'])} a year, against
   {signed_pct(pr['other_ltv_return'])} for all others. In
   {pct(pr['high_ltv_old_debt_share'], 0)} of them the buyer had added debt from an old
   car.
+- **Falling used-car prices leave a mark.** They fell {pct(-r.price_change[2022], 0)} in the
+  two years after the average 2022 loan. A model trained on 2022-2023 loans therefore
+  expects too much loss on later ones, by {pct(lean - 1, 0)} on average.
 - **The conclusions are not luck.** I repeated the analysis on {REDRAWS} new random
-  portfolios. The model beat the credit score in {in_redraws(r, "lead_over_score > 0")}.
-  Loans priced more than a point too low lost money in
-  {in_redraws(r, "reprice_return < 0")}, although less than here: {signed_pct(typical)} a
-  year on average (section 12).
+  portfolios. The model beat the credit score in {in_redraws(r, "lead_over_score > 0")},
+  loans priced more than a point too low lost money in
+  {in_redraws(r, "reprice_return < 0")} ({signed_pct(typical)} a year on average), and loans
+  above 120% loan-to-value always earned less than the rest (section 12).
 
 **What I would recommend**
 
@@ -209,9 +217,9 @@ column, and `python run_pipeline.py` rebuilds the data and every result in this 
   score higher.
 - Every buyer has a type of car and a budget. The lender caps the new payment at
   {pct(config.MAX_PTI, 0)} and total debt at {pct(config.MAX_DTI, 0)} of gross monthly
-  income, and
-  buyers who cannot afford the car they want settle for an older one. Weaker credit goes
-  with smaller budgets, so these buyers choose used cars, compacts and sedans more often.
+  income. Buyers who cannot afford the car they want settle for an older one. Weaker credit
+  goes with smaller budgets, so these buyers choose used cars, compacts and sedans more
+  often.
 - Vehicle class has no effect of its own on default, but some classes lose value faster.
 - The loan covers the price, sales tax, fees and any debt left on a traded-in car, less
   the down payment. The share of buyers who trade in a car, and how much they still owe
@@ -224,8 +232,9 @@ column, and `python run_pipeline.py` rebuilds the data and every result in this 
 - Each month a loan can stay current, fall 30, 60 or 90+ days behind, catch up, or be
   paid off early. Income shocks such as a job loss and negative equity push loans toward
   default, plus random noise that no model can see.
-- Loans made in 2022, and to a lesser extent 2023, carry slightly more risk than
-  2024 loans. Used-car buyers in 2022 also paid inflated prices that fell afterwards.
+- Used-car prices follow the monthly index of the Bureau of Labor Statistics
+  {cite('used car prices')}. They peaked in 2022, so used-car buyers paid more that year and
+  saw their cars lose value faster than anyone expected.
 - Some application fields are missing, as they would be in real data.
 
 Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
@@ -274,8 +283,8 @@ The final models use {len(NUMERIC_FEATURES)} numeric and
 {len(CATEGORICAL_FEATURES)} categorical features. I left some out on purpose:
 
 - **Age**, because it is protected under the Equal Credit Opportunity Act.
-- **Credit history length and first-time buyer**, because they move with age and did not
-  make the model more accurate (section 11).
+- **Credit history length and first-time buyer**, because they move with age and made
+  almost no difference to the model's accuracy (section 11).
 - **APR**, because the lender sets it from its own view of risk, so using it to
   predict risk would be circular.
 - **Vehicle class and new or used**, because the depreciation rate is calculated from
@@ -337,12 +346,15 @@ also raises the loan-to-value, to {pct(owed['avg_ltv'], 0)} on average against
 reason, because borrowers with better credit choose shorter loans (average score
 {terms.loc[36, 'avg_score']:.0f} at 36 months, {terms.loc[84, 'avg_score']:.0f} at 84).
 
-**Vintages.** The 2022, 2023 and 2024 vintages defaulted at
-{pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
-I simulated 2022 as slightly riskier, but a difference that small is lost in the noise of
-one portfolio (chi-square test, p = {r.portfolio['vintage_p_value']:.2f}). In section 12 I
-redraw the portfolio {REDRAWS} times, and 2022 is the worst year in
-{in_redraws(r, "worst_vintage == 2022")}.
+**Vintages.** Two years after the average 2022 loan was made, used-car prices were
+{pct(-r.price_change[2022], 0)} lower. After a 2023 loan they fell
+{pct(-r.price_change[2023], 0)}, and after a 2024 loan they did not change
+{cite('used car prices')}. So people who bought a used car in 2022 more often ended up owing
+more than it was worth, and that raises default. The 2022, 2023 and 2024 vintages defaulted
+at {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}. In one
+portfolio those differences could be chance (chi-square test, p =
+{r.portfolio['vintage_p_value']:.2f}). Averaged over the {REDRAWS} redraws of section 12,
+they follow the prices: the earlier the loan, the more defaults (Figure 4).
 
 {figure("vintage_curves")}
 """
@@ -355,7 +367,7 @@ def vehicle_text(r):
              pct(row.rate_from_tier)] for row in vehicles.itertuples()]
     gap = (vehicles["default_rate"] - vehicles["rate_from_tier"]).abs().max()
     return f"""**Vehicle class looks like a driver of default, but it mostly shows who buys
-the car.** Compacts and sedans default almost twice as often as SUVs, but their buyers
+the car.** Compacts and sedans default about twice as often as SUVs, but their buyers
 have the lowest credit scores. To separate the two, I gave every loan the average default
 rate of its credit tier (last column). The borrowers' tiers alone reproduce every class's
 default rate to within {gap * 100:.1f} points:
@@ -421,6 +433,7 @@ loss, not on its 2024 results.
 def results_section(r):
     test, c, cut = r.test, r.champion, r.cutoff
     lean = r.redraws.loc["default_rate_error", "average"]
+    here = r.redraws["here"]
     rows = []
     for name, m in test["models"].items():
         rows.append([name, f"{m['auc']:.3f}",
@@ -433,10 +446,13 @@ def results_section(r):
 
 {table(["Model", "AUC", "95% CI", "KS", "PR-AUC", "Brier"], rows)}
 
-The logistic regression's AUC is higher than the credit score's by {versus_score} (95%
-bootstrap interval), and higher than the random forest's by {versus_forest}. The forest
-was at a disadvantage, though: I simulated risk mostly as a sum of separate effects, which
-suits a logistic regression. On real loans the order could reverse.
+The logistic regression beats the credit score by {here['lead_over_score']:.3f} (95%
+bootstrap interval {versus_score}). The interval just includes zero, so this test set alone
+does not settle it, but the model also won in {in_redraws(r, "lead_over_score > 0")} new
+portfolios of section 12. It beats the random forest by {here['lead_over_forest']:.3f}
+({versus_forest}). The forest was at a disadvantage, though: I simulated risk mostly as a
+sum of separate effects, which suits a logistic regression. On real loans the order could
+reverse.
 
 {figure("roc_pr_curves")}
 
@@ -446,10 +462,12 @@ even a good model flags many borrowers who end up paying.
 **Calibration.** The average predicted probability is
 {pct(c['mean_predicted'])} against an actual rate of {pct(c['actual_rate'])}. With
 {count(r.training['test_loans'])} loans the margin of error is
-{test['calibration_margin'] * 100:.1f} points, so this vintage alone shows no problem.
-In the redraws of section 12, though, the model predicts {lean * 100:.1f} points too much
-on average. The score distribution barely moved (population stability index
-{test['psi']:.3f}; under 0.10 is considered stable).
+{test['calibration_margin'] * 100:.1f} points, so the model predicts too much default. It
+learned from 2022-2023 loans, when falling used-car prices pushed defaults up. This test
+set was also lucky: in the redraws of section 12 the model predicts only
+{lean * 100:.1f} points too much on average. The borrowers themselves did not change: the
+score distribution barely moved (population stability index {test['psi']:.3f}; under 0.10 is
+considered stable).
 
 **Ranking power.** The riskiest 10% of loans default at
 {pct(test['top_decile_rate'])} and contain
@@ -482,7 +500,11 @@ def predictor_section(r):
                "Most effects fall within the range of those redraws, but not "
                f"{join_words(unusual)}: a small p-value does not mean the size is right.")
     first, *others = r.importance["label"].str.lower().head(3)
-    forest = r.tables["importance_forest"]["label"].str.lower()
+    forest = r.tables["importance_forest"]["label"].str.lower().iloc[1:3]
+    runners_up = f"{join_words(others)} in both"
+    if set(others) != set(forest):
+        runners_up = (f"{join_words(others)} in the logistic regression, and "
+                      f"{join_words(forest)} in the forest")
     pti_p_value = r.tables["odds_ratios"].set_index("term").loc["pti_ratio", "p_value"]
     return f"""## 7. What predicts default
 
@@ -491,9 +513,8 @@ measured it on loans the model had not seen, the five held-out folds and the 202
 vintage, and averaged the six results. One group alone has too few defaults to rank
 the smaller effects.
 
-{first.capitalize()} matters most by far in both models. Next come {join_words(others)} in
-the logistic regression, and {join_words(forest.iloc[1:3])} in the forest. The black lines
-of the smaller effects overlap, so their exact order is uncertain.
+{first.capitalize()} matters most by far in both models. Next come {runners_up}. The black
+lines of the smaller effects overlap, so their exact order is uncertain.
 
 {figure("feature_importance")}
 
@@ -539,11 +560,12 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 - **EAD** (exposure at default) is the scheduled balance after
   {p['payments_before_default']} payments, the median number made before default.
 - **LGD** (loss given default) is the share of that balance not recovered after the
-  auction and {money(config.REPO_COSTS)} of repossession fees. It depends on what the
-  car is worth by then, so a linear regression predicts it from the loan-to-value
-  expected at the time of default. Every extra 10 points add
-  {p['lgd_per_10pt_ltv'] * 100:.1f} points of LGD. If a car sells for more than the debt
-  and fees, the surplus belongs to the borrower, not the lender.
+  auction and {money(config.REPO_COSTS)} of repossession fees. In 2022-2023 the auctions
+  brought in {pct(p['auction_share_of_value'], 0)} of what the cars were worth that month,
+  counting cars that were never found as zero. I apply that share to the value each car
+  should have by the time of default. Comparing with the value in the same month keeps the
+  fall in used-car prices out of the estimate. If a car sells for more than the debt and
+  fees, the surplus belongs to the borrower, not the lender.
 
 {table(["Vehicle class", "LTV at origination", "Expected LTV at default",
         "Average LGD"], lgd_rows)}
@@ -560,7 +582,7 @@ Across the portfolio, expected loss is {money(p['expected_loss'])}
 {money(p['test_predicted_loss'])} of losses, and {money(p['test_actual_loss'])} actually
 occurred. The prediction is within the margin of error (95% interval for the actual
 figure: {money(low)} to {money(high)}). Section 12 shows that the method usually predicts
-too much, because it learned from the riskier 2022-2023 loans.
+too much, for the same reason as in section 6: it learned from riskier years.
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
@@ -605,9 +627,9 @@ balance.
 
 Subprime loans carry a large share of the loss but still returned
 {signed_pct(returns['Subprime'])} a year, against {signed_pct(returns['Prime'])} for prime
-loans, because APRs averaging {pct(subprime['avg_apr'])} more than cover it. That stops
-working one tier down: {pct(deep['default_rate'], 0)} of deep subprime loans defaulted, and
-an average APR of {pct(deep['avg_apr'])} left a return of only
+loans, because APRs averaging {pct(subprime['avg_apr'])} more than cover it. That works less
+well one tier down: {pct(deep['default_rate'], 0)} of deep subprime loans defaulted, so an
+average APR of {pct(deep['avg_apr'])} left a return of only
 {signed_pct(returns['Deep Subprime'])}. Super prime loans earned
 {signed_pct(returns['Super Prime'])}: competitive rates leave almost no margin over the
 cost of funds.
@@ -687,33 +709,42 @@ def pricing_result_text(r):
              pct(row.avg_break_even_apr), pct(row.default_rate),
              return_with_interval(row)] for row in groups.itertuples()]
     _, just_below, far_below = (row for _, row in groups.iterrows())
-    low, high = pr["underpriced_return_interval"]
+    low, high = pr["reprice_return_interval"]
+    lowest = r.tables["return_by_margin"].iloc[0]
     return f"""**Results.** The 2024 loans played no part in building the model:
 
 {table(["APR", "Loans", "Avg APR", "Break-even APR", "Default rate",
         "Annual return (95% interval)"], rows)}
 
-{pct(pr['underpriced_share'], 0)} of the loans were priced below break-even. As a group
-they lost money: {signed_pct(pr['underpriced_return'])} a year (95% interval
-{signed_pct(low)} to {signed_pct(high)}). But the size of the gap matters. Loans up to a
-point short came out about even ({signed_pct(just_below['annual_return'])}). The
-{count(pr['reprice_loans'])} loans that were more than a point short returned
-{signed_pct(far_below['annual_return'])}, and {pct(far_below['default_rate'], 0)} of them
-defaulted. They lost {money(-a['reprice_profit'])}, equal to
-{pct(-a['reprice_profit'] / a['total_profit'], 0)} of the profit on all 2024 loans. They are
-the ones to fix first.
+{pct(pr['underpriced_share'], 0)} of the loans were priced below break-even, and as a group
+they lost money. The size of the gap matters. Loans up to a point short came out about even
+({signed_pct(just_below['annual_return'])} a year). The {count(pr['reprice_loans'])} loans
+that were more than a point short returned {signed_pct(far_below['annual_return'])}, and
+{pct(far_below['default_rate'], 0)} of them defaulted. They lost
+{money(-a['reprice_profit'])}, most of the money lost on underpriced loans, so they are the
+ones to fix first.
+
+**How sure is that?** Only {count(far_below['loans'] * far_below['default_rate'])} of these
+loans defaulted, so luck plays a large part. The interval runs from {signed_pct(low)} to
+{signed_pct(high)} a year. That is far below the {signed_pct(pr['priced_return'])} of the
+loans above break-even, but this portfolio alone cannot prove a loss. The {REDRAWS} new
+portfolios of section 12 can: these loans lost money in
+{in_redraws(r, "reprice_return < 0")}.
 
 **A higher rate is not always the answer.** At the break-even APR, the average payment on
 those {count(pr['reprice_loans'])} loans goes from {money(a['payment_now'])} to
 {money(a['payment_at_break_even'])} a month. That is harder to pay, so the model's average
 PD rises from {pct(a['pd_now'])} to {pct(a['pd_at_break_even'])}, and
-{count(a['over_limit'])} of the loans would break the lender's own limits on payments and
-debt. Those borrowers need a bigger down payment or a smaller loan. If neither is
-possible, the lender should decline.
+{count(a['over_limit'])} of the loans would break the lender's own limits on payments, debt
+or rates (it charges at most {pct(config.MAX_APR)}). Those borrowers need a bigger down
+payment or a smaller loan. If neither is possible, the lender should decline. Some of the
+others would find a cheaper offer elsewhere, which I do not model.
 
 **Can the break-even rate be trusted?** Realized returns rise steadily with the gap
-between a loan's APR and its break-even APR, and land close to what the model expected.
-But the model usually predicts a little too much loss (section 12), so a loan just below
+between a loan's APR and its break-even APR, and land close to what the model expected. The
+exception is the lowest group, which did better than expected here
+({signed_pct(lowest['annual_return'])} instead of {signed_pct(lowest['expected_return'])}).
+The model usually predicts a little too much loss (section 12), so a loan just below
 break-even may be priced well enough. That is one more reason to act only on gaps of more
 than a point.
 
@@ -754,14 +785,13 @@ def cutoff_text(r):
     return f"""**Should the lender simply decline risky loans?** I picked the most
 profitable cutoff on 2022-2023 loans (approve if PD is at most
 {pct(cut['best_cutoff'], 0)}) and applied it to 2024. It declines
-{count(cut['test_declined'])} loans but adds only {money(cut['test_gain'])} of profit,
-because the high interest on them nearly covers their losses. Even the best cutoff picked
+{count(cut['test_declined'])} loans and lowers profit by {money(-cut['test_gain'])}, because
+the high interest on those loans more than covers their losses. Even the best cutoff picked
 in hindsight adds less ({money(cut['best_gain_with_hindsight'])}) than the
 {money(lost)} that the badly priced loans lost, and that is also true in
-{in_redraws(r, "-reprice_profit > best_cutoff_gain")} redraws (section 12). So the main
-lever is the price, not the approval. One caveat: every loan in this data was approved by
-the original lender, so I cannot say how declined applicants would have performed (reject
-inference)."""
+{in_redraws(r, "-reprice_profit > best_cutoff_gain")} redraws. So the main lever is the
+price, not the approval. One caveat: every loan in this data was approved by the original
+lender, so I cannot say how declined applicants would have performed (reject inference)."""
 
 
 def early_section(r):
@@ -787,7 +817,8 @@ months 1-6 (number of late months, worst delinquency and share of payments made)
 predicts default in months 7-24. It only uses loans still open after month 6, so no
 outcome leaks into the features. On the {count(e['loans'])} such loans from 2024, AUC
 improves from {e['origination']['auc']:.3f} with the origination score to
-{e['early']['auc']:.3f} (95% interval for the gain: {low:.3f} to {high:.3f}).
+{e['early']['auc']:.3f} (95% interval for the gain: {low:.3f} to {high:.3f}). It also
+improved in {in_redraws(r, "early_warning_gain > 0")} redraws of section 12.
 
 **A simple rule works too.** {pct(e['flagged_share'], 0)} of these loans had at least one
 late payment in the first six months. {pct(e['flagged_default_rate'], 0)} of them went on
@@ -817,8 +848,8 @@ does not allow it to count against applicants aged 62 or older {cite('regulation
 
 **Features tied to age.** I removed credit history length (correlation
 {tied['credit_history_years']:.2f} with age) and the first-time buyer flag
-({tied['first_time_buyer']:.2f}). Cross-validated AUC was {fair['auc_without']:.4f}
-without them and {fair['auc_with']:.4f} with them, so nothing was lost. "Retired"
+({tied['first_time_buyer']:.2f}). Cross-validated AUC was {fair['auc_without']:.3f}
+without them and {fair['auc_with']:.3f} with them, so almost nothing was lost. "Retired"
 ({tied['retired']:.2f}) stays as an employment type, because a lender needs to know how
 steady the income is. The accuracy check below shows that it does not make the model
 overstate the risk of older borrowers.
@@ -853,8 +884,10 @@ Age is the only protected trait in the data, so race and sex could not be tested
 
 
 def robustness_section(r):
-    loss, auc, gap, lost, over = (r.redraws.loc[name] for name in (
-        "loss_ratio", "auc", "reprice_return", "reprice_profit", "over_limit_share"))
+    loss, error, auc, gap, lost, over = (r.redraws.loc[name] for name in (
+        "loss_ratio", "default_rate_error", "auc", "reprice_return", "reprice_profit",
+        "over_limit_share"))
+    steady = r.steady
     return f"""## 12. How sure are these results?
 
 ### New random portfolios
@@ -877,19 +910,23 @@ section 6, so the interval was a fair measure of luck.
 
 {figure("redraw_returns")}
 
-**The size of the pricing loss was partly bad luck.** Loans more than a point below
-break-even returned {signed_pct(gap['here'])} a year here, a bigger loss than in any of the
-redraws. Their average, {signed_pct(gap['average'])}, is the better estimate. In dollars
-that is {money(-lost['average'])} instead of {money(-lost['here'])}. At the break-even APR,
-{pct(over['average'], 0)} of those loans would break the payment limits, instead of
-{pct(over['here'], 0)}.
+**The pricing loss is probably larger than it looks here.** Loans more than a point below
+break-even returned {signed_pct(gap['here'])} a year in this portfolio. Their average in the
+redraws, {signed_pct(gap['average'])}, is the better estimate. In dollars that is
+{money(-lost['average'])} instead of {money(-lost['here'])}. At the break-even APR,
+{pct(over['average'], 0)} of those loans would break the lender's limits, close to the
+{pct(over['here'], 0)} here.
 
-**The model leans high.** It predicted too much loss in
-{in_redraws(r, "loss_ratio > 1")} redraws,
-by {pct(loss['average'] - 1, 0)} on average. It learned from 2022-2023 loans, which I
-simulated as slightly riskier than 2024. A real lender faces the same problem when the
-economy improves. The error is on the safe side for reserves, but it also makes some loans
-look more underpriced than they are.
+**The model leans high, and falling used-car prices are the reason.** On average it
+predicted {pct(loss['average'] - 1, 0)} too much loss and
+{error['average'] * 100:.1f} points too much default. It learned from 2022-2023 loans,
+whose cars lost value faster than usual. To test that reason, I ran the same {REDRAWS}
+redraws again with used-car prices that only rise with inflation. All three vintages then
+defaulted at about {pct(steady['default_2024'])}, and the average error shrank to
+{pct(abs(steady['loss_ratio'] - 1), 0)} of the loss and
+{abs(steady['default_rate_error']) * 100:.1f} points of default. A real lender faces the
+same problem whenever conditions change. The error is on the safe side for reserves, but it
+also makes some loans look more underpriced than they are.
 
 {hindsight_text(r)}
 
@@ -912,14 +949,15 @@ not had time to default. The AUC on 2024 loans is {here['known_auc']:.3f} instea
 {here['auc']:.3f}. This version puts {pct(here['known_reprice_share'], 0)} of the loans
 more than a point below break-even. They returned
 {signed_pct(here['known_reprice_return'])} a year, and lost money in
-{in_redraws(r, "known_reprice_return < 0")} redraws. So the pricing
-check does not depend on hindsight. The loss forecast does get a little worse: in the
-redraws it is {pct(average['known_loss_ratio'] - 1, 0)} too high on average, compared with
-{pct(average['loss_ratio'] - 1, 0)}."""
+{in_redraws(r, "known_reprice_return < 0")} redraws. So the pricing check does not depend on
+hindsight. Nor does the loss forecast: in the redraws it is
+{pct(average['known_loss_ratio'] - 1, 0)} too high on average, the same as with the full
+history."""
 
 
 def funding_text(r):
     funding = r.tables["funding_sensitivity"]
+    new_cars = r.tables["pricing_by_condition"].set_index("condition")["loans"]
     rows = [[pct(row.cost_of_funds), pct(row.underpriced_share),
              pct(row.new_car_share, 0), return_with_interval(row),
              signed_pct(row.priced_return)] for row in funding.itertuples()]
@@ -933,8 +971,10 @@ paid 2.61% to fund their earning assets, and banks that focus on consumer loans 
         "Return, below (95% interval)", "Return, above"], rows)}
 
 The share of loans below break-even moves a lot, so it should never be quoted without its
-assumption. The pattern is steadier: at every rate most of these loans are for new cars,
-and as a group they lose money."""
+assumption. The pattern is steadier. At every rate these loans lost money as a group, while
+the others earned more than {pct(funding['priced_return'].min(), 0)}. New cars are only
+{pct(new_cars['New'] / new_cars.sum(), 0)} of the 2024 loans but at least
+{pct(funding['new_car_share'].min(), 0)} of the underpriced ones."""
 
 
 def design_text(r):
@@ -1006,8 +1046,8 @@ APRs were lower in 2022, when {pct(underpriced[2022], 0)} of loans fell short.
    Banks must reserve for the whole loan term {cite('allowances')}, so a real reserve
    would be higher than my 24-month figure.
 6. **Monitor the model.** It usually predicts too much loss, because it learned from
-   riskier years. Check calibration and the population stability index on each new
-   vintage, and refit when either one drifts.
+   years when used-car prices were falling. Check calibration and the population stability
+   index on each new vintage, and refit when either one drifts.
 
 ## 15. Limitations and next steps
 
@@ -1017,7 +1057,8 @@ APRs were lower in 2022, when {pct(underpriced[2022], 0)} of loans fell short.
   charges the whole booking cost to the first two years. Balances still open at
   month 24 count in full, even if late.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
-- No macroeconomic variables (unemployment, interest rates) are in the model.
+- The model has no economic variables such as unemployment, interest rates or used-car
+  prices, so it cannot see a change like the one after 2022 coming.
 - Returns leave out late fees, and also the extra capital and collection staff that
   risky loans need, so subprime probably looks better here than it would on a
   lender's books.
@@ -1065,8 +1106,10 @@ that the CFPB reports for each type of trade-in {cite('negative equity')}:
 {table(["Trade-in", "LTV, simulated", "LTV, published", "Default, simulated",
         "Repossession, published"], trade_in_rows)}
 
-The last two columns cover new-car loans only. I did not tune to them, so they are a check,
-although repossession within two years is not quite the same as my definition of default.
+The last two columns cover new-car loans only. I did not tune to them, so they are a check.
+The order is right, but my buyers with negative equity default more often than the CFPB's
+lost their cars. Part of that is the definition: a loan can be 90 days late without a
+repossession.
 
 Experian reports a higher average loan-to-value: 110% for new cars and 117% for used cars,
 against my {pct(ltv['New'], 0)} and {pct(ltv['Used'], 0)}. That does not fit with its own
@@ -1122,7 +1165,9 @@ iSeeCars has no figure for compacts, sedans or luxury cars. I chose those three 
 the average over my loans ({pct(average.five_years)}) stays close to its
 {pct(average.published)} for all cars. Both studies adjust for inflation. To turn the guide
 into dollars I add {pct(config.INFLATION, 0)} a year, the average rise in US consumer prices
-from 2014 to 2024 {cite('cpi')}."""
+from 2014 to 2024 {cite('cpi')}. That is what the lender expects a car to be worth. What a
+used car really is worth in the simulation follows the price index
+{cite('used car prices')} instead."""
 
 
 def build_markdown(r):
@@ -1143,8 +1188,7 @@ def build_markdown(r):
 def main():
     config.ensure_dirs()
     text = build_markdown(load_results())
-    md_path = config.REPORT_DIR / "technical_report.md"
-    md_path.write_text(text, encoding="utf-8", newline="\n")
+    write_text(config.REPORT_DIR / "technical_report.md", text)
     pages = markdown_to_pdf(text, config.REPORT_DIR / "technical_report.pdf",
                             base_dir=config.REPORT_DIR)
     print(f"  technical report written ({pages} PDF pages)")

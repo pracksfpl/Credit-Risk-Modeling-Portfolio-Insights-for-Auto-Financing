@@ -6,7 +6,10 @@ be changed in one place.
 
 from pathlib import Path
 
+import joblib
+
 ROOT = Path(__file__).resolve().parents[1]
+EXTERNAL_DIR = ROOT / "data" / "external"      # published data, kept in the repository
 RAW_DIR = ROOT / "data" / "raw"
 PROCESSED_DIR = ROOT / "data" / "processed"
 FIGURE_DIR = ROOT / "outputs" / "figures"
@@ -22,6 +25,10 @@ TITLE = "Credit Risk Modeling and Portfolio Insights for Auto Financing"
 AUTHOR = ""
 
 RANDOM_SEED = 42
+
+# Models are fitted in parallel. More than one job per physical core is slower, because
+# the jobs then wait for each other's memory.
+WORKERS = joblib.cpu_count(only_physical_cores=True)
 
 # ---------------------------------------------------------------------------
 # Portfolio simulation
@@ -61,9 +68,11 @@ INFLATION = 0.03
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis
 # ---------------------------------------------------------------------------
-# The lender's limits on the new payment and on total debt, as shares of monthly income
+# The lender's limits: the new payment and total debt as shares of monthly income, and the
+# highest rate it charges anyone
 MAX_PTI = 0.20
 MAX_DTI = 0.55
+MAX_APR = 0.249
 
 # US banks paid 2.61% for funding in 2024 and consumer lenders 3.84% (FDIC).
 COST_OF_FUNDS = 0.035        # annual rate the lender pays for deposits and debt

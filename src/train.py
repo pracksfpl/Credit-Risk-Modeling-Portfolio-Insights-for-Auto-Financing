@@ -76,9 +76,9 @@ def model_grid():
         ),
         # Trees find curves and thresholds on their own.
         "forest": (
-            RandomForestClassifier(n_estimators=400, random_state=seed), [],
-            {"model__min_samples_leaf": [5, 10, 25, 50, 100],
-             "model__max_features": ["sqrt", 0.3, 0.5]},
+            RandomForestClassifier(n_estimators=200, random_state=seed), [],
+            {"model__min_samples_leaf": [10, 25, 50, 100],
+             "model__max_features": ["sqrt", 0.3]},
         ),
     }
 
@@ -97,7 +97,7 @@ def tune(x, y, numeric, categorical):
         search = GridSearchCV(
             make_pipeline(model, numeric, categorical, splines), grid,
             scoring={"auc": "roc_auc", "log_loss": "neg_log_loss"},
-            refit="log_loss", cv=folds, n_jobs=-1)
+            refit="log_loss", cv=folds, n_jobs=config.WORKERS)
         searches[name] = search.fit(x, y)
     return searches
 
@@ -134,7 +134,7 @@ def train_stage(df, numeric, categorical, stage):
         model = search.best_estimator_
         out_of_fold = cross_val_predict(
             model, train[columns], train[TARGET], cv=make_folds(),
-            method="predict_proba", n_jobs=-1)[:, 1]
+            method="predict_proba", n_jobs=config.WORKERS)[:, 1]
         scores.loc[train["loan_id"], f"pd_{name}"] = out_of_fold
         unseen = model.predict_proba(test[columns])[:, 1]
         scores.loc[test["loan_id"], f"pd_{name}"] = unseen
@@ -156,8 +156,9 @@ def linearity_check(df, alpha):
     for name, splines in [("straight", []), ("curved", SPLINE_FEATURES)]:
         model = make_pipeline(LogisticRegression(alpha=alpha, max_iter=5000),
                               splines=splines)
-        predicted[name] = cross_val_predict(model, x, y, cv=make_folds(),
-                                            method="predict_proba", n_jobs=-1)[:, 1]
+        predicted[name] = cross_val_predict(
+            model, x, y, cv=make_folds(), method="predict_proba",
+            n_jobs=config.WORKERS)[:, 1]
         losses[name] = log_loss(y, predicted[name])
     table = (train.assign(**predicted)
              .groupby("credit_tier")[[TARGET, "straight", "curved"]].mean()

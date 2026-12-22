@@ -21,7 +21,7 @@ import pandas as pd
 from src import config
 from src.portfolio import LTV_BINS, LTV_LABELS, PTI_BINS, PTI_LABELS
 from src.results import MIN_LOANS
-from src.utils import load_processed
+from src.utils import load_processed, write_text
 from src.validate_dashboard import validate
 
 NAME = "AutoLoanRisk"
@@ -108,11 +108,6 @@ def stable_uuid(*parts):
 
 def short_id(*parts):
     return hashlib.sha1("/".join(parts).encode()).hexdigest()[:20]
-
-
-def write_text(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def write_json(path, content):

@@ -14,6 +14,7 @@ from sklearn.metrics import precision_recall_curve, roc_curve
 from src import config, finance
 from src.features import TARGET
 from src.results import MIN_LOANS, heatmap, pct, signed_pct
+from src.robustness import REDRAWS
 from src.utils import load_metrics, load_processed, load_table
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -146,17 +147,25 @@ def negative_equity():
 
 
 def vintage_curves():
+    """Used-car prices fell after 2022, and loans made that year default most."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4))
+    prices = 100 * finance.used_car_prices()
+    axes[0].plot(prices.index.to_timestamp(), prices, color=INK, linewidth=2)
+    axes[0].set_title("Used-car prices (average for 2024 = 100)")
+    axes[0].set_xlabel("Source: U.S. Bureau of Labor Statistics")
+    axes[0].set_ylim(90, 125)
+
     table = load_table("vintage_curves")
-    fig, ax = plt.subplots(figsize=(8, 2.8))
-    for (vintage, group), color in zip(table.groupby("vintage"), [BLUE, ORANGE, AQUA]):
-        ax.plot(group["month_on_book"], group["cum_default_rate"], color=color,
-                linewidth=2, label=f"{vintage} originations")
-    percent_axis(ax.yaxis)
-    ax.set_xlabel("Months on book")
-    ax.set_xlim(1, config.PERFORMANCE_MONTHS)
-    ax.set_ylim(0, None)
-    ax.legend()
-    ax.set_title("Cumulative default rate by origination year")
+    for (vintage, group), color in zip(table.groupby("vintage"), [ORANGE, BLUE, AQUA]):
+        rate = group["cum_default_rate"]
+        axes[1].plot(group["month_on_book"], rate, color=color, linewidth=2,
+                     label=f"{vintage} loans ({pct(rate.iloc[-1])} after 24 months)")
+    axes[1].set_title(f"Share of loans in default (average of {REDRAWS} redraws)")
+    axes[1].set_xlabel("Months after the loan was made")
+    axes[1].set_xlim(1, config.PERFORMANCE_MONTHS)
+    axes[1].set_ylim(0, None)
+    percent_axis(axes[1].yaxis)
+    axes[1].legend(loc="upper left")
     save(fig, "vintage_curves")
 
 
@@ -336,12 +345,13 @@ def redraw_returns():
     fig, ax = plt.subplots(figsize=(8, 2.8))
     ax.axvline(0, color=AXIS, linewidth=1)
     ax.scatter(redraws[names].to_numpy(), np.tile(rows, (len(redraws), 1)), s=75,
-               color=BLUE, alpha=0.4, edgecolor="white", label="20 new portfolios")
+               color=BLUE, alpha=0.4, edgecolor="white",
+               label=f"{REDRAWS} new portfolios")
     ax.scatter(here[names], rows, s=70, color=ORANGE, marker="D", edgecolor="white",
                zorder=3, label="This report")
     ax.set_yticks(rows, groups.values())
     ax.set_ylim(len(groups) - 0.4, -0.6)
-    ax.set_title("Annual return in this portfolio and in 20 new ones")
+    ax.set_title(f"Annual return in this portfolio and in {REDRAWS} new ones")
     ax.grid(axis="y", visible=False)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2)
     percent_axis(ax.xaxis)

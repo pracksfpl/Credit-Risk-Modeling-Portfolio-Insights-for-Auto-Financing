@@ -1,11 +1,11 @@
 credit_tier,condition,published,loans,simulated
 Deep Subprime,New,34323,4,42216.5
-Deep Subprime,Used,20199,88,19966.3
+Deep Subprime,Used,20199,88,20028.2
 Subprime,New,38688,97,41073.5
-Subprime,Used,22051,570,24093.3
+Subprime,Used,22051,570,24085.3
 Near Prime,New,43405,145,41680.2
-Near Prime,Used,25187,598,25952.5
+Near Prime,Used,25187,598,25931.8
 Prime,New,43695,628,41961.2
-Prime,Used,27681,1103,27859
+Prime,Used,27681,1103,27849
 Super Prime,New,39889,704,42004.5
-Super Prime,Used,28712,688,28620.6
+Super Prime,Used,28712,688,28620.3

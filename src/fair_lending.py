@@ -58,7 +58,7 @@ def proxy_check(df, alpha):
                               numeric, splines=SPLINE_FEATURES)
         result[name] = cross_val_score(
             model, train[numeric + CATEGORICAL_FEATURES], train[TARGET],
-            cv=make_folds(), scoring="roc_auc", n_jobs=-1).mean()
+            cv=make_folds(), scoring="roc_auc", n_jobs=config.WORKERS).mean()
     return result
 
 

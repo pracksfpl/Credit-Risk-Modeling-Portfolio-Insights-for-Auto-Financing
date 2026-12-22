@@ -1,7 +1,13 @@
 # Data dictionary
 
-All data is synthetic. Raw tables are written to `data/raw/` by
+All loan data is synthetic. Raw tables are written to `data/raw/` by
 `src/generate_data.py`; engineered columns are added by `src/features.py`.
+
+The only real data is `data/external/used_car_prices.csv`: the consumer price index for
+used cars and trucks, by `month` (`index`, 1982-1984 = 100, not seasonally adjusted). It is
+series [CUUR0000SETA02](https://fred.stlouisfed.org/series/CUUR0000SETA02) of the U.S.
+Bureau of Labor Statistics. The simulation uses it for the price of a used car and for what
+the car is worth later.
 
 ## borrowers.csv
 
@@ -69,6 +75,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | loan_id | Defaulted loan |
 | default_month | Month on book of default |
 | balance_at_default | Balance owed, $ |
+| vehicle_value | What the car was worth that month according to a price guide, $ |
 | auction_proceeds | Sale price of repossessed vehicle, $ (0 if not recovered). Any surplus over the debt and fees goes back to the borrower |
 | collection_costs | Repossession and auction fees, $ |
 
@@ -95,7 +102,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | pd | The chosen model's probability of default |
 | pd_early | Early-warning model's probability of default in months 7-24 (blank if no longer open) |
 | ltv_at_default | Scheduled balance / projected value in the month a default typically happens |
-| lgd | Predicted share of the balance lost on a default, fees included (regression on ltv_at_default) |
+| lgd | Predicted share of the balance lost on a default: (ead + fees - expected auction price) / ead |
 | ead | Scheduled balance after the typical number of payments made before default, $ |
 | expected_loss | pd x lgd x ead |
 | net_loss | Realized loss on a default after auction and fees, $ (0 if no default) |

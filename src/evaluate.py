@@ -58,11 +58,22 @@ def score_metrics(y, p):
     }
 
 
+def fast_auc(y, p):
+    """How often a loan that defaulted has a higher score than one that did not.
+
+    The same number as scikit-learn's AUC, five times faster. That matters when it is
+    repeated on 1,000 bootstrap samples.
+    """
+    defaults = y.sum()
+    ranks = p.rank()[y == 1].sum() - defaults * (defaults + 1) / 2
+    return ranks / (defaults * (len(y) - defaults))
+
+
 def auc_interval(loans, model, minus=None):
     """95% interval for a model's AUC, or for its lead over another model."""
     def statistic(sample):
-        auc = roc_auc_score(sample[TARGET], sample[model])
-        return auc - roc_auc_score(sample[TARGET], sample[minus]) if minus else auc
+        auc = fast_auc(sample[TARGET], sample[model])
+        return auc - fast_auc(sample[TARGET], sample[minus]) if minus else auc
     return bootstrap_interval(loans, statistic)
 
 
@@ -144,22 +155,25 @@ def vif_table(train):
     }).sort_values("vif", ascending=False)
 
 
+def auc_drops(model, fit_on, unseen, columns):
+    """Fit on one group of loans. Then shuffle each feature in the other."""
+    fitted = clone(model).fit(fit_on[columns], fit_on[TARGET])
+    return permutation_importance(
+        fitted, unseen[columns], unseen[TARGET], scoring="roc_auc", n_repeats=5,
+        random_state=config.RANDOM_SEED).importances_mean
+
+
 def importance_table(model, train, test, columns):
     """Drop in AUC when a feature is shuffled, on loans the model has not seen.
 
-    Averages six groups of unseen loans: each cross-validation fold, scored by
-    a copy of the model fitted on the other four, and the 2024 vintage. One
-    group alone has too few defaults to rank the smaller effects.
+    Averages six groups of unseen loans: the five cross-validation folds and the 2024
+    vintage. One group alone has too few defaults to rank the smaller effects.
     """
-    groups = [(clone(model).fit(train[columns].iloc[fit], train[TARGET].iloc[fit]),
-               train.iloc[held_out])
+    groups = [(train.iloc[fit], train.iloc[held_out])
               for fit, held_out in make_folds().split(train, train[TARGET])]
-    groups.append((model, test))
-    drops = np.array([
-        permutation_importance(
-            fitted, loans[columns], loans[TARGET], scoring="roc_auc", n_repeats=5,
-            random_state=config.RANDOM_SEED, n_jobs=-1).importances_mean
-        for fitted, loans in groups])
+    groups.append((train, test))
+    drops = np.array(joblib.Parallel(n_jobs=config.WORKERS)(
+        joblib.delayed(auc_drops)(model, *group, columns) for group in groups))
     return pd.DataFrame({
         "feature": columns,
         "label": [FEATURE_LABELS[c] for c in columns],
