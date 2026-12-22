@@ -1,0 +1,307 @@
+"""Check the Power BI project files without opening Power BI Desktop.
+
+Two layers:
+  1. Every JSON file is checked against the required properties, allowed
+     properties and allowed values of the Microsoft schema it declares. The
+     rules below are a hand-copied subset of those published schemas
+     (developer.microsoft.com/json-schemas/fabric/...).
+  2. Cross-file checks the schemas cannot do: folder names match, referenced
+     paths exist, and every field a visual uses exists in the data model.
+
+Run:  python -m src.validate_dashboard
+"""
+
+import base64
+import csv
+import io
+import json
+import re
+import sys
+import zlib
+from pathlib import Path
+
+from jsonschema import Draft7Validator
+
+from src import config
+
+BASE = "https://developer.microsoft.com/json-schemas/fabric/"
+SCHEMA_URLS = {
+    "pbip": BASE + "pbip/pbipProperties/1.0.0/schema.json",
+    "pbir": BASE + "item/report/definitionProperties/2.0.0/schema.json",
+    "pbism": BASE + "item/semanticModel/definitionProperties/1.0.0/schema.json",
+    "platform": BASE + "gitIntegration/platformProperties/2.0.0/schema.json",
+    "report": BASE + "item/report/definition/report/1.2.0/schema.json",
+    "version": BASE + "item/report/definition/versionMetadata/1.0.0/schema.json",
+    "pages": BASE + "item/report/definition/pagesMetadata/1.0.0/schema.json",
+    "page": BASE + "item/report/definition/page/1.2.0/schema.json",
+    "visual": BASE + "item/report/definition/visualContainer/1.4.0/schema.json",
+}
+
+TEXT, NUMBER, FLAG, ANY = ({"type": "string"}, {"type": "number"},
+                           {"type": "boolean"}, {})
+NAME = {"type": "string", "maxLength": 50, "pattern": "^[A-Za-z0-9_-]+$"}
+
+
+def closed(required, properties):
+    """An object that allows only the listed properties."""
+    return {"type": "object", "required": required, "properties": properties,
+            "additionalProperties": False}
+
+
+def any_of(*names):
+    """Properties that are allowed but whose contents are not checked here."""
+    return {name: ANY for name in names}
+
+
+def document(kind, required, properties):
+    properties = {"$schema": {"const": SCHEMA_URLS[kind]}, **properties}
+    return closed(["$schema", *required], properties)
+
+
+THEME = closed(["name", "reportVersionAtImport", "type"], {
+    "name": TEXT, "reportVersionAtImport": TEXT,
+    "type": {"enum": ["RegisteredResources", "SharedResources"]}})
+
+PROJECTION = closed(["field", "queryRef"], {
+    "field": {"type": "object", "minProperties": 1, "maxProperties": 1},
+    "queryRef": TEXT, "nativeQueryRef": TEXT,
+    **any_of("displayName", "format", "active", "hidden")})
+
+VISUAL_CONFIG = closed(["visualType"], {
+    "visualType": TEXT,
+    "query": closed(["queryState"], {
+        "queryState": {"type": "object", "additionalProperties": closed(
+            ["projections"], {
+                "projections": {"type": "array", "items": PROJECTION},
+                **any_of("showAll", "fieldParameters")})},
+        **any_of("sortDefinition", "options", "isDrillDisabled")}),
+    "drillFilterOtherVisuals": FLAG,
+    **any_of("autoSelectVisualType", "expansionStates", "objects",
+             "visualContainerObjects", "syncGroup")})
+
+SCHEMAS = {
+    "pbip": document("pbip", ["version", "artifacts"], {
+        "version": TEXT,
+        "artifacts": {"type": "array", "minItems": 1, "items": closed(
+            ["report"], {"report": closed(["path"], {"path": TEXT})})},
+        "settings": closed([], {"enableAutoRecovery": FLAG})}),
+    "pbir": document("pbir", ["version", "datasetReference"], {
+        "version": TEXT,
+        "datasetReference": closed(["byPath"], {
+            "byPath": closed(["path"], {"path": TEXT}), "byConnection": ANY})}),
+    "pbism": document("pbism", ["version"], {
+        "version": TEXT,
+        "settings": closed([], any_of("qnaEnabled", "qnaLsdlSharingPermissions"))}),
+    "platform": {
+        "type": "object", "required": ["$schema", "metadata", "config"],
+        "properties": {
+            "$schema": {"const": SCHEMA_URLS["platform"]},
+            "metadata": {"type": "object", "required": ["type", "displayName"]},
+            "config": {"type": "object", "required": ["version", "logicalId"]}}},
+    "report": document("report", ["layoutOptimization", "themeCollection"], {
+        "layoutOptimization": {"enum": ["None", "PhonePortrait"]},
+        "themeCollection": closed([], {"baseTheme": THEME, "customTheme": THEME}),
+        **any_of("filterConfig", "objects", "reportSource", "publicCustomVisuals",
+                 "resourcePackages", "organizationCustomVisuals", "annotations",
+                 "dataSourceVariables", "settings", "slowDataSourceSettings")}),
+    "version": document("version", ["version"], {
+        "version": {"type": "string",
+                    "pattern": r"^[1-9][0-9]*\.(0|[1-9][0-9]*)\.0$"}}),
+    "pages": document("pages", [], {
+        "pageOrder": {"type": "array", "items": TEXT}, "activePageName": TEXT}),
+    "page": document("page", ["name", "displayName", "displayOption"], {
+        "name": NAME, "displayName": TEXT, "height": NUMBER, "width": NUMBER,
+        "displayOption": {"enum": ["DeprecatedDynamic", "FitToPage", "FitToWidth",
+                                   "ActualSize", "ActualSizeTopLeft"]},
+        **any_of("filterConfig", "pageBinding", "objects", "visibility",
+                 "visualInteractions", "autoPageGenerationConfig", "annotations",
+                 "howCreated")}),
+    "visual": {
+        **document("visual", ["name", "position"], {
+            "name": NAME,
+            "position": closed(["x", "y", "width", "height"], {
+                "x": NUMBER, "y": NUMBER, "z": NUMBER, "width": NUMBER,
+                "height": NUMBER, "tabOrder": NUMBER, "angle": NUMBER}),
+            "visual": VISUAL_CONFIG,
+            **any_of("visualGroup", "parentGroupName", "filterConfig",
+                     "isHidden", "annotations", "howCreated")}),
+        "oneOf": [{"required": ["visual"]}, {"required": ["visualGroup"]}]},
+}
+
+
+class Checker:
+    """Collects every problem instead of stopping at the first one."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.problems = []
+
+    def add(self, path, message):
+        self.problems.append(f"{path.relative_to(self.root).as_posix()}: {message}")
+
+    def check(self, path, kind):
+        """Load a JSON file and validate it. Returns None if unreadable."""
+        if not path.is_file():
+            self.add(path, "file is missing")
+            return None
+        raw = path.read_bytes()
+        if raw.startswith(b"\xef\xbb\xbf"):
+            self.add(path, "has a UTF-8 byte-order mark")
+        try:
+            content = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            self.add(path, f"not valid JSON ({error})")
+            return None
+        for error in Draft7Validator(SCHEMAS[kind]).iter_errors(content):
+            where = "/".join(str(part) for part in error.absolute_path) or "root"
+            self.add(path, f"{where}: {error.message}")
+        return content
+
+
+# ---------------------------------------------------------------------------
+# Semantic model (TMDL)
+# ---------------------------------------------------------------------------
+def read_model(checker, folder):
+    """Return {table: {"Measure": names, "Column": names}} and check the TMDL."""
+    definition = folder / "definition"
+    for required in ("database.tmdl", "model.tmdl"):
+        if not (definition / required).is_file():
+            checker.add(definition / required, "file is missing")
+    tables = {}
+    for path in sorted((definition / "tables").glob("*.tmdl")):
+        text = path.read_text(encoding="utf-8")
+        table = re.match(r"table (\S+)", text).group(1)
+        measures = dict(re.findall(r"^\tmeasure '([^']+)' = (.+)$", text, re.M))
+        columns = re.findall(r"^\tcolumn '([^']+)'", text, re.M)
+        tables[table] = {"Measure": set(measures), "Column": set(columns)}
+
+        for name, dax in measures.items():
+            for column in re.findall(rf"{table}\[([^\]]+)\]", dax):
+                if column not in columns:
+                    checker.add(path, f"measure '{name}' uses unknown column {column}")
+            for other in re.findall(r"(?<![\w\]])\[([^\]]+)\]", dax):
+                if other not in measures:
+                    checker.add(path, f"measure '{name}' uses unknown measure {other}")
+        for target in re.findall(r"sortByColumn: '([^']+)'", text):
+            if target not in columns:
+                checker.add(path, f"sortByColumn points to unknown column {target}")
+        check_embedded_data(checker, path, text, columns)
+    if not tables:
+        checker.add(definition / "tables", "no tables found")
+    return tables
+
+
+def check_embedded_data(checker, path, text, columns):
+    """The compressed CSV inside Power Query must match the column list."""
+    packed = re.search(r'Binary\.FromText\("([A-Za-z0-9+/=]+)"', text)
+    if not packed:
+        return
+    try:
+        data = zlib.decompress(base64.b64decode(packed.group(1)), -15).decode("utf-8")
+        rows = list(csv.reader(io.StringIO(data)))
+    except (ValueError, zlib.error) as error:
+        checker.add(path, f"embedded data cannot be unpacked ({error})")
+        return
+    if rows[0] != columns:
+        checker.add(path, "embedded data header does not match the columns")
+    if len(rows) < 2 or any(len(row) != len(rows[0]) for row in rows):
+        checker.add(path, "embedded data has missing or ragged rows")
+    typed = re.findall(r'\{"([^"]+)", (?:type \w+|Int64\.Type)\}', text)
+    if typed != columns:
+        checker.add(path, "Power Query type list does not match the columns")
+
+
+# ---------------------------------------------------------------------------
+# Report (PBIR)
+# ---------------------------------------------------------------------------
+def check_fields(checker, path, visual, model):
+    """Every column or measure a visual asks for must exist in the model."""
+    roles = visual.get("visual", {}).get("query", {}).get("queryState", {})
+    for role in roles.values():
+        for projection in role.get("projections", []):
+            for kind, ref in projection.get("field", {}).items():
+                table = ref.get("Expression", {}).get("SourceRef", {}).get("Entity")
+                name = ref.get("Property")
+                if name not in model.get(table, {}).get(kind, set()):
+                    checker.add(path, f"{kind} {table}[{name}] is not in the model")
+
+
+def check_page(checker, folder, model):
+    page = checker.check(folder / "page.json", "page")
+    if page is None:
+        return
+    if page.get("name") != folder.name:
+        checker.add(folder / "page.json", "name does not match its folder")
+    names = []
+    for visual_dir in sorted((folder / "visuals").glob("*")):
+        path = visual_dir / "visual.json"
+        visual = checker.check(path, "visual")
+        if visual is None:
+            continue
+        names.append(visual.get("name"))
+        if visual.get("name") != visual_dir.name:
+            checker.add(path, "name does not match its folder")
+        box = visual.get("position", {})
+        if (box.get("x", 0) < 0 or box.get("y", 0) < 0
+                or box.get("x", 0) + box.get("width", 0) > page.get("width", 0)
+                or box.get("y", 0) + box.get("height", 0) > page.get("height", 0)):
+            checker.add(path, "visual extends past the page edge")
+        check_fields(checker, path, visual, model)
+    if len(names) != len(set(names)):
+        checker.add(folder / "page.json", "duplicate visual names")
+
+
+def validate(dashboard_dir=config.DASHBOARD_DIR, name="AutoLoanRisk"):
+    """Return a list of problems (empty means the project passed)."""
+    root = Path(dashboard_dir)
+    checker = Checker(root)
+    report = root / f"{name}.Report"
+    definition = report / "definition"
+
+    pbip = checker.check(root / f"{name}.pbip", "pbip")
+    for artifact in (pbip or {}).get("artifacts", []):
+        target = artifact.get("report", {}).get("path", "")
+        if not (root / target / "definition.pbir").is_file():
+            checker.add(root / f"{name}.pbip", f"report path '{target}' not found")
+
+    pbir = checker.check(report / "definition.pbir", "pbir")
+    model_path = ((pbir or {}).get("datasetReference", {})
+                  .get("byPath", {}).get("path", ""))
+    model_dir = (report / model_path).resolve()
+    checker.check(model_dir / "definition.pbism", "pbism") if model_dir.is_relative_to(
+        root.resolve()) else checker.add(report / "definition.pbir",
+                                         "model path leaves the project")
+    model = read_model(checker, root / f"{name}.SemanticModel")
+
+    for folder in (report, root / f"{name}.SemanticModel"):
+        checker.check(folder / ".platform", "platform")
+    checker.check(definition / "report.json", "report")
+    checker.check(definition / "version.json", "version")
+
+    pages = checker.check(definition / "pages" / "pages.json", "pages") or {}
+    folders = [p for p in sorted((definition / "pages").glob("*")) if p.is_dir()]
+    if sorted(pages.get("pageOrder", [])) != [p.name for p in folders]:
+        checker.add(definition / "pages" / "pages.json",
+                    "pageOrder does not match the page folders")
+    if pages.get("activePageName") not in pages.get("pageOrder", []):
+        checker.add(definition / "pages" / "pages.json",
+                    "activePageName is not one of the pages")
+    for folder in folders:
+        check_page(checker, folder, model)
+    return checker.problems
+
+
+def main():
+    problems = validate()
+    if problems:
+        print(f"Dashboard check FAILED ({len(problems)} problems)")
+        for problem in problems:
+            print("  -", problem)
+        sys.exit(1)
+    files = sum(1 for p in config.DASHBOARD_DIR.rglob("*")
+                if p.is_file() and ".pbi" not in p.parts)
+    print(f"  dashboard check passed ({files} files)")
+
+
+if __name__ == "__main__":
+    main()

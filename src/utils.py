@@ -28,7 +28,7 @@ def save_metrics(section, values):
     metrics[section] = values
     config.METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(metrics, indent=2, default=_to_builtin)
-    config.METRICS_FILE.write_text(text + "\n", encoding="utf-8")
+    config.METRICS_FILE.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 def load_metrics():

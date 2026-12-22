@@ -1,0 +1,96 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.4.0/schema.json",
+  "name": "b2ae793922cab059e6c0",
+  "position": {
+    "x": 16,
+    "y": 86,
+    "z": 400,
+    "width": 760,
+    "height": 270,
+    "tabOrder": 400
+  },
+  "visual": {
+    "visualType": "pivotTable",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Rows": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Credit Tier"
+                }
+              },
+              "queryRef": "Loans.Credit Tier",
+              "nativeQueryRef": "Credit Tier"
+            }
+          ]
+        },
+        "Columns": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Risk Band"
+                }
+              },
+              "queryRef": "Loans.Risk Band",
+              "nativeQueryRef": "Risk Band"
+            }
+          ]
+        },
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Annual Return"
+                }
+              },
+              "queryRef": "Loans.Annual Return",
+              "nativeQueryRef": "Annual Return"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Annual risk-adjusted return: credit tier x risk band'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.4.0/schema.json",
+  "name": "84f4ebae2b07146c6636",
+  "position": {
+    "x": 16,
+    "y": 86,
+    "z": 400,
+    "width": 240,
+    "height": 100,
+    "tabOrder": 400
+  },
+  "visual": {
+    "visualType": "card",
+    "drillFilterOtherVisuals": true,
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Loan Count"
+                }
+              },
+              "queryRef": "Loans.Loan Count",
+              "nativeQueryRef": "Loan Count"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
