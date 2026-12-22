@@ -1,0 +1,84 @@
+"""Would another random draw of the data tell the same story?
+
+Every other result comes from one simulated portfolio, so some of them could be
+luck. This step simulates 20 more portfolios with new seeds, refits both models
+with the settings already tuned, and recomputes the main results on each one.
+"""
+
+import joblib
+import pandas as pd
+from sklearn.base import clone
+from sklearn.metrics import roc_auc_score
+
+from src import config
+from src.evaluate import odds_ratios, score_only_benchmark
+from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET, build_features
+from src.generate_data import generate
+from src.portfolio import LTV_BINS, annual_return, score_loans
+from src.train import split_by_vintage
+from src.utils import save_table
+
+REDRAWS = 20
+
+
+def one_draw(seed, logistic, forest):
+    """Simulate one portfolio and return its main results in a dictionary."""
+    tables = generate(seed=seed)
+    df = build_features(tables)
+    columns = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+    train, _ = split_by_vintage(df)
+    logistic = clone(logistic).fit(train[columns], train[TARGET])
+    forest = clone(forest).fit(train[columns], train[TARGET])
+
+    # Only the 2024 results below use these probabilities, so it does not matter
+    # that the model has already seen the training loans.
+    df["pd"] = logistic.predict_proba(df[columns])[:, 1]
+    loans, _, _ = score_loans(df, tables["payments"], tables["recoveries"])
+    train, test = split_by_vintage(loans)
+
+    def auc(predicted):
+        return roc_auc_score(test[TARGET], predicted)
+
+    below, above = test[test["underpriced"]], test[~test["underpriced"]]
+    high_ltv = loans["ltv"] > LTV_BINS[-2]
+    paid_late = ((test["open_after_early_window"] == 1)
+                 & (test["early_late_months"] > 0))
+    electric = loans["vehicle_class"] == "Electric"
+    return {
+        "seed": seed,
+        "auc": auc(test["pd"]),
+        "lead_over_score": auc(test["pd"]) - auc(score_only_benchmark(train, test)),
+        "lead_over_forest": (auc(test["pd"])
+                             - auc(forest.predict_proba(test[columns])[:, 1])),
+        "default_rate_error": test["pd"].mean() - test[TARGET].mean(),
+        "loss_ratio": test["expected_loss"].sum() / test["net_loss"].sum(),
+        "underpriced_share": test["underpriced"].mean(),
+        "underpriced_return": annual_return(below),
+        "priced_return": annual_return(above),
+        "high_ltv_return": annual_return(loans[high_ltv]),
+        "other_ltv_return": annual_return(loans[~high_ltv]),
+        "late_payer_default_rate": test.loc[paid_late, TARGET].mean(),
+        "electric_lgd": loans.loc[electric, "lgd"].mean(),
+        "worst_vintage": loans.groupby("vintage")[TARGET].mean().idxmax(),
+        **odds_ratios(train).set_index("term")["odds_ratio"].add_prefix("odds_"),
+    }
+
+
+def main():
+    logistic, forest = (joblib.load(config.MODEL_DIR / f"origination_{name}.joblib")
+                        for name in ("logistic", "forest"))
+    # The first row repeats this report's own portfolio.
+    seeds = [config.RANDOM_SEED, *range(1, REDRAWS + 1)]
+    draws = pd.DataFrame(joblib.Parallel(n_jobs=-1)(
+        joblib.delayed(one_draw)(seed, logistic, forest) for seed in seeds))
+    save_table(draws, "robustness_draws")
+
+    redraws = draws.iloc[1:]
+    print(f"  {REDRAWS} new portfolios: AUC {redraws['auc'].min():.3f} to "
+          f"{redraws['auc'].max():.3f}, underpriced loans returned "
+          f"{redraws['underpriced_return'].min():+.1%} to "
+          f"{redraws['underpriced_return'].max():+.1%} a year")
+
+
+if __name__ == "__main__":
+    main()

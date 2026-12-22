@@ -22,7 +22,9 @@ from src import config
 from src.features import NUMERIC_FEATURES, TARGET
 from src.office import make_reproducible
 from src.results import (MIN_LOANS, benchmark_rows, count, gap_is_meaningful,
-                         join_words, load_results, money, pct, signed_pct)
+                         join_words, load_results, money, pct, redraw_rows,
+                         signed_pct)
+from src.robustness import REDRAWS
 from src.utils import load_processed
 
 OUTPUT_NAME = "auto_loan_credit_risk.pptx"
@@ -405,8 +407,10 @@ def driver_slide(deck, r):
                   {"Importance": top["importance"]}, horizontal=True,
                   number_format="0.00", label_format="0.000")
     # Numeric effects first, then the two largest differences between groups.
-    numeric = r.odds[r.odds["term"].isin(NUMERIC_FEATURES)]
-    groups = r.odds[r.odds["label"].str.contains("vs.", regex=False)].head(2)
+    # Effects that the redraws did not confirm are left out.
+    odds = r.odds[r.odds["typical"]]
+    numeric = odds[odds["term"].isin(NUMERIC_FEATURES)]
+    groups = odds[odds["label"].str.contains("vs.", regex=False)].head(2)
     lines = [f"{row.label} +1 SD: {row.odds_ratio:.2f}x"
              for row in numeric.head(4).itertuples()]
     lines += [f"{row.label}: {row.odds_ratio:.2f}x" for row in groups.itertuples()]
@@ -414,7 +418,8 @@ def driver_slide(deck, r):
     add_text(slide, (8.5, 2.05, 4.0, 4.5), [
         ("Change in the odds of default", {"bold": True, "size": 18}), *lines,
         ("Above 1x raises risk; below 1x lowers it. SD = standard deviation. "
-         "All significant at p < 0.05.", {"size": 13, "color": MUTED}),
+         "All significant at p < 0.05 and similar in new random portfolios.",
+         {"size": 13, "color": MUTED}),
     ], size=16)
 
 
@@ -443,6 +448,7 @@ def decile_slide(deck, r):
 
 def loss_slide(deck, r):
     p, tiers = r.portfolio, r.tiers
+    lean = r.redraws.loc["loss_ratio", "average"] - 1
     slide = new_slide(
         deck, "Subprime is a small slice of lending but a large slice of loss",
         "Expected loss = probability of default x loss given default x balance "
@@ -458,7 +464,8 @@ def loss_slide(deck, r):
         (f"expected loss, {pct(p['el_rate'], 2)} of dollars lent",
          {"size": 15, "space_after": 18}),
         (f"Back-test on 2024: predicted {money(p['test_predicted_loss'])}, "
-         f"actual {money(p['test_actual_loss'])}, within the margin of error.",
+         f"actual {money(p['test_actual_loss'])}. In {REDRAWS} new random portfolios "
+         f"the method ran {pct(lean, 0)} high on average.",
          {"size": 15, "space_after": 18}),
         (f"Average loss given default: {pct(p['avg_lgd'], 0)}.", {"size": 15}),
     ])
@@ -578,11 +585,13 @@ def stress_slide(deck, r):
 
 def early_slide(deck, r):
     e = r.early
+    typical = r.redraws.loc["late_payer_default_rate", "average"]
     slide = new_slide(
         deck, "A late payment in the first six months is a strong warning",
         "This model is used after booking, for collections - not for approval.")
     add_stat(slide, (0.6, 1.9, 3.85, 3.3), pct(e["flagged_default_rate"], 0),
-             "default rate for loans with a late payment in months 1-6",
+             f"default rate for loans with a late payment in months 1-6 "
+             f"({pct(typical, 0)} on average in {REDRAWS} new portfolios)",
              color=ORANGE)
     add_stat(slide, (4.74, 1.9, 3.85, 3.3), pct(e["clean_default_rate"]),
              "default rate for loans with no late payment")
@@ -596,6 +605,27 @@ def early_slide(deck, r):
         f"{pct(e['flagged_capture'], 0)} of later defaults."], size=18)
     add_footnote(slide, "Predicts default in months 7-24 for loans still open "
                         "after month 6 (2024 test loans).")
+
+
+def robustness_slide(deck, r):
+    slide = new_slide(
+        deck, f"The pricing results hold in {REDRAWS} new random portfolios",
+        "Everything so far came from one random portfolio, so I simulated more and "
+        "repeated the analysis. The conclusions hold. The late-payment default rate "
+        "was partly luck, and the model predicts too much loss every time because the "
+        "2022-23 loans it learned from were riskier than 2024 loans.")
+    rows = redraw_rows(r)
+    shown = ["auc", "lead_over_score", "underpriced_return", "priced_return",
+             "high_ltv_return", "other_ltv_return", "late_payer_default_rate",
+             "loss_ratio"]
+    add_table(slide, (0.6, 1.8, 12.1, 4.2),
+              [["Result", "This project", f"Average of {REDRAWS}", "Lowest to highest"],
+               *[rows[name] for name in shown]], [2.4, 1, 1, 1.3], size=16)
+    late = rows["late_payer_default_rate"][1]
+    add_text(slide, (0.6, 6.15, 12.1, 0.8), [
+        f"The {late} default rate after a late payment was partly luck. Predicted loss "
+        "runs high every time, because the model learned from riskier years."], size=16)
+    add_footnote(slide, "New seeds, same settings. Returns are per year.")
 
 
 def dashboard_slide(deck, r):
@@ -638,13 +668,14 @@ def recommendation_slide(deck, r):
              f"Prime defaults: {pct(r.heat_pti.loc['Prime', '16%+'])}, against "
              f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
             ["Call borrowers at the first late payment",
-             f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}"],
+             f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}, "
+             f"others at {pct(r.early['clean_default_rate'], 0)}"],
             ["Hold capital for a downturn",
              f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
              "expected loss"],
             ["Re-check the model on every new vintage",
-             f"On target in 2024 ({pct(r.champion['mean_predicted'])} predicted, "
-             f"{pct(r.champion['actual_rate'])} actual)"]]
+             f"It leans high: {pct(r.champion['mean_predicted'])} predicted, "
+             f"{pct(r.champion['actual_rate'])} actual in 2024"]]
     add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [1, 1], size=17)
     add_footnote(slide, "Declining more loans is not on the list: the most profitable "
                         f"cutoff still approved {pct(r.cutoff['test_approval_rate'])} "
@@ -719,8 +750,8 @@ def build_deck(results):
     for make in [title_slide, summary_slide, approach_slide, tier_slide,
                  within_tier_slide, model_slide, driver_slide, decile_slide,
                  loss_slide, example_slide, pricing_slide, ltv_slide, stress_slide,
-                 early_slide, dashboard_slide, recommendation_slide, limits_slide,
-                 benchmark_slide, fairness_slide]:
+                 early_slide, robustness_slide, dashboard_slide,
+                 recommendation_slide, limits_slide, benchmark_slide, fairness_slide]:
         make(deck, results)
     properties = deck.core_properties
     properties.title = "Credit Risk Modeling and Portfolio Insights for Auto Financing"

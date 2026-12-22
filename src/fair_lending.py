@@ -14,8 +14,7 @@ through features that move with age. Three checks:
 import joblib
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import cross_val_predict
+from sklearn.model_selection import cross_val_score
 
 from src import config
 from src.features import AGE_PROXIES, CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
@@ -56,10 +55,9 @@ def proxy_check(df, alpha):
         numeric = NUMERIC_FEATURES + extra
         model = make_pipeline(LogisticRegression(alpha=alpha, max_iter=5000),
                               numeric, splines=SPLINE_FEATURES)
-        predicted = cross_val_predict(
+        result[name] = cross_val_score(
             model, train[numeric + CATEGORICAL_FEATURES], train[TARGET],
-            cv=make_folds(), method="predict_proba", n_jobs=-1)[:, 1]
-        result[name] = roc_auc_score(train[TARGET], predicted)
+            cv=make_folds(), scoring="roc_auc", n_jobs=-1).mean()
     return result
 
 

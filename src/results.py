@@ -4,6 +4,7 @@ Both documents read from here, so a number cannot say one thing in the report
 and another in the presentation.
 """
 
+from functools import partial
 from types import SimpleNamespace
 
 import pandas as pd
@@ -18,10 +19,10 @@ TABLES = [
     "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
     "linearity_check", "backtest_by_tier", "pricing_test", "return_by_margin",
-    "pricing_by_condition", "pricing_by_tier_condition", "underpriced_by_condition",
-    "return_by_ltv", "return_by_tier_ltv", "funding_sensitivity", "example_pair",
+    "pricing_by_condition", "pricing_by_tier_condition", "return_by_ltv",
+    "return_by_tier_ltv", "funding_sensitivity", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
-    "benchmarks", "fair_lending_age",
+    "benchmarks", "fair_lending_age", "robustness_draws",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -32,6 +33,11 @@ def pct(value, digits=1):
 
 def signed_pct(value, digits=1):
     return f"{value * 100:+.{digits}f}%"
+
+
+def points(value):
+    """The difference between two percentages, such as '+0.3' points."""
+    return f"{value * 100:+.1f}"
 
 
 def return_with_interval(row):
@@ -73,6 +79,7 @@ def load_results():
     tables = {name: load_table(name) for name in TABLES}
     champion = metrics["training"]["champion"]
     models = metrics["test"]["models"]
+    redraws = redraw_summary(tables["robustness_draws"])
     name = metrics["training"]["champion_name"]
     other = ("Random Forest" if name == "Logistic Regression"
              else "Logistic Regression")
@@ -96,16 +103,59 @@ def load_results():
         lgd=tables["lgd_by_class"].set_index("vehicle_class")["lgd"],
         heat_pti=heatmap(tables, "pti"),
         heat_ltv=heatmap(tables, "ltv"),
-        odds=significant_effects(tables["odds_ratios"]),
+        odds=significant_effects(tables["odds_ratios"], redraws),
+        redraws=redraws,
         author=config.AUTHOR,
     )
 
 
-def significant_effects(odds, level=0.05):
-    """Effects with p below `level`, strongest first in either direction."""
+def redraw_summary(draws):
+    """This report's value of each result, with its average and range over the
+    redraws. The first row of `draws` is the portfolio used in this report."""
+    draws = draws.set_index("seed")
+    redraws = draws.iloc[1:]
+    return pd.DataFrame({"here": draws.iloc[0], "average": redraws.mean(),
+                         "lowest": redraws.min(), "highest": redraws.max()})
+
+
+def significant_effects(odds, redraws, level=0.05):
+    """Effects with p below `level`, strongest first in either direction.
+
+    `average` is the mean odds ratio over the redraws, and `typical` says whether
+    this report's estimate falls inside their range.
+    """
     keep = odds[odds["p_value"] < level]
     strength = keep["odds_ratio"].where(keep["odds_ratio"] >= 1, 1 / keep["odds_ratio"])
-    return keep.assign(strength=strength).sort_values("strength", ascending=False)
+    again = redraws.loc["odds_" + keep["term"]].set_index(keep.index)
+    return keep.assign(
+        strength=strength, average=again["average"],
+        typical=keep["odds_ratio"].between(again["lowest"], again["highest"]),
+    ).sort_values("strength", ascending=False)
+
+
+def redraw_rows(results):
+    """[result, this report, average, lowest to highest] as text, by result."""
+    whole = partial(pct, digits=0)
+    formats = {
+        "auc": ("AUC", "{:.3f}".format),
+        "lead_over_score": ("AUC lead over the credit score alone", "{:+.3f}".format),
+        "lead_over_forest": ("AUC lead over the random forest", "{:+.3f}".format),
+        "default_rate_error": ("Predicted minus actual default rate (points)", points),
+        "loss_ratio": ("Predicted loss as a share of actual loss", whole),
+        "underpriced_share": ("Loans priced below break-even", pct),
+        "underpriced_return": ("Return on loans below break-even", signed_pct),
+        "priced_return": ("Return on loans above break-even", signed_pct),
+        "high_ltv_return": ("Return above 120% loan-to-value", signed_pct),
+        "other_ltv_return": ("Return up to 120% loan-to-value", signed_pct),
+        "late_payer_default_rate": ("Default rate after an early late payment", whole),
+        "electric_lgd": ("Loss given default, electric cars", whole),
+    }
+    rows = {}
+    for name, (label, show) in formats.items():
+        row = results.redraws.loc[name]
+        rows[name] = [label, show(row["here"]), show(row["average"]),
+                      f"{show(row['lowest'])} to {show(row['highest'])}"]
+    return rows
 
 
 def bands_for_tier(results, tier):

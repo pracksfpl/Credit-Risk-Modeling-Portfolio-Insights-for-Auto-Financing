@@ -10,8 +10,9 @@ from src.generate_data import MAX_DTI, MAX_PTI
 from src.markdown_pdf import markdown_to_pdf
 from src.results import (bands_for_tier, benchmark_rows, count,
                          expected_inside_interval, gap_is_meaningful, join_words,
-                         leading_vintage, load_results, money, pct,
+                         leading_vintage, load_results, money, pct, redraw_rows,
                          return_with_interval, signed_pct, underpriced_grid)
+from src.robustness import REDRAWS
 from src.train import model_grid
 
 # Captions in the order the figures appear; figure() adds the numbers.
@@ -23,8 +24,8 @@ CAPTIONS = {
                        "loses value fast.",
     "vintage_curves": "Cumulative default by months on book.",
     "roc_pr_curves": "ROC and precision-recall curves on the test vintage.",
-    "calibration": "Predicted versus actual default rate by decile.",
-    "deciles": "Default rate by decile and cumulative capture.",
+    "calibration": "Predicted against actual default rate, and share of defaults "
+                   "captured.",
     "feature_importance": "Permutation importance, top ten features.",
     "loss_concentration": "Share of dollars lent versus share of expected loss.",
     "return_by_tier_band": "Risk-adjusted return by credit tier and model risk band.",
@@ -32,6 +33,7 @@ CAPTIONS = {
     "ltv_pricing": "The APR stays flat as loan-to-value rises; break-even does not.",
     "cutoff_tradeoff": "Approval rate, default rate and profit by maximum PD approved.",
     "stress_test": "Expected loss rate by tier, base versus stress.",
+    "redraw_returns": "Pricing results in this portfolio and in the redraws.",
 }
 
 # Cited in the text as [1], [2], ... in this order.
@@ -106,6 +108,8 @@ originated 2022-2024.
   dollars lent but {pct(p['subprime_share_of_expected_loss'])} of expected loss.
 - In a recession-style stress test, expected loss rises
   {pct(p['stress_increase'], 0)}.
+- I repeated the analysis on {REDRAWS} new random portfolios. The pricing results held
+  in all of them, but a few smaller numbers here were partly luck (section 11).
 
 **What I would recommend**
 
@@ -171,19 +175,12 @@ default rate {pct(p['default_rate'], 2)}.
 - Each month a loan can stay current, roll to 30, 60 or 90+ days past due, cure,
   or pay off early. Job-loss style income shocks and negative equity push loans
   toward default, plus random noise that no model can see.
-- 2022 used-car buyers paid inflated prices that deflate afterwards.
+- Loans made in 2022, and to a lesser extent 2023, carry slightly more risk than
+  2024 loans. Used-car buyers in 2022 also paid inflated prices that fell afterwards.
 - Some application fields are missing, as they would be in real data.
 
 Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
 formula, gaps in payment histories and that every default has a recovery record.
-
-**Is the simulation realistic?** I tuned it until the 2024 loans looked like
-published US figures for late 2024:
-
-{table(["Measure", "Simulated", "Published", "Source"], benchmark_rows(r))}
-
-The last row is only a rough comparison: I halve the share of loans that default
-within 24 months, while the New York Fed reports a share of balances.
 
 **Monthly roll rates** (where a loan goes the next month):
 
@@ -192,6 +189,14 @@ within 24 months, while the New York Fed reports a share of balances.
 
 A loan that is 60 days late is {to_default / to_current:.1f} times as likely to
 default the next month as to catch up, so the time to act is at 30 days.
+
+**Is the simulation realistic?** I tuned it until the 2024 loans looked like
+published US figures for late 2024:
+
+{table(["Measure", "Simulated", "Published", "Source"], benchmark_rows(r))}
+
+The last row is only a rough comparison: I halve the share of loans that default
+within 24 months, while the New York Fed reports a share of balances.
 
 > Because the data is simulated, the model is partly recovering relationships I
 > built in. The results show that the method works end to end; they are not
@@ -243,6 +248,8 @@ def exploration_section(r):
     worst, best = underwater.idxmax(), underwater.idxmin()
     terms = r.tables["segment_term_months"].set_index("term_months")
     worst_vintage, since = leading_vintage(r)
+    redraws = r.tables["robustness_draws"].iloc[1:]
+    repeated = (redraws["worst_vintage"] == worst_vintage).sum()
     return f"""## 4. Exploring the data
 
 {figure("default_by_tier")}
@@ -273,17 +280,17 @@ On average, {worst.lower()} loans are projected to be underwater for
 
 **Loan length.** Longer loans default more often:
 {pct(terms.loc[84, 'default_rate'])} of 84-month loans against
-{pct(terms.loc[36, 'default_rate'])} of 36-month loans, and the effect remains with
-credit score and the other features held fixed (section 7). They also build equity
-more slowly, so expected loss (section 8) rises from
-{pct(terms.loc[36, 'el_rate'])} to {pct(terms.loc[84, 'el_rate'])} of dollars lent.
+{pct(terms.loc[36, 'default_rate'])} of 36-month loans, although this portfolio
+overstates the effect of length itself (section 7). They also build equity more
+slowly, so expected loss (section 8) rises from {pct(terms.loc[36, 'el_rate'])} to
+{pct(terms.loc[84, 'el_rate'])} of dollars lent.
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
 The {worst_vintage} loans ran highest from month {since} on, as the simulation
-intends: those buyers paid inflated used-car prices and lost equity as prices came
-back down. The differences are small, though, and could be chance (chi-square test,
-p = {chance:.2f}).
+intends. The differences are too small to prove with one portfolio (chi-square test,
+p = {chance:.2f}), but {worst_vintage} was also the worst year in {repeated} of the
+{REDRAWS} redraws in section 11.
 
 {figure("vintage_curves")}
 """
@@ -292,14 +299,11 @@ p = {chance:.2f}).
 def method_section(r):
     t = r.training
     cv = r.tables["cv_results"]
-    check = r.tables["linearity_check"].set_index("credit_tier")
-    check_rows = [[tier, pct(row.actual), pct(row.straight), pct(row.curved)]
-                  for tier, row in check.iterrows()]
-    top = check.loc["Super Prime"]
+    top = r.tables["linearity_check"].set_index("credit_tier").loc["Super Prime"]
     rows = [[row.stage.replace("early", "early warning"), row.model,
              row.best_settings.replace("min_samples_leaf", "leaf")
              .replace("max_features", "features"),
-             f"{row.cv_auc:.3f}", f"{row.cv_log_loss:.4f}"]
+             f"{row.cv_auc:.3f} (± {row.cv_auc_std:.3f})", f"{row.cv_log_loss:.4f}"]
             for row in cv.itertuples()]
     alphas = model_grid()["logistic"][2]["model__alpha"]
     leaves = model_grid()["forest"][2]["model__min_samples_leaf"]
@@ -334,12 +338,10 @@ smooth curve (a spline). That moved the super prime prediction to
 {pct(top['curved'])} and lowered cross-validated log loss from
 {t['log_loss_straight']:.4f} to {t['log_loss_curved']:.4f}.
 
-{table(["Credit tier", "Actual default rate", "Straight-line model",
-        "With curves"], check_rows)}
-
 **Cross-validation results**
 
-{table(["Stage", "Model", "Best settings", "CV AUC", "CV log loss"], rows)}
+{table(["Stage", "Model", "Best settings", "CV AUC (± SD of folds)",
+        "CV log loss"], rows)}
 
 The champion ({r.champion_name.lower()}) was chosen on cross-validation log
 loss, not on its 2024 results.
@@ -361,8 +363,8 @@ def results_section(r):
         versus_other = (
             f"The {r.champion_name.lower()}'s AUC minus the "
             f"{r.other_name.lower()}'s has a 95% bootstrap interval of "
-            f"{low:+.4f} to {high:+.4f}. It includes zero, so the two are "
-            "effectively tied. A tie favors the model that is easier to explain "
+            f"{low:+.4f} to {high:+.4f}. It includes zero, so this test alone "
+            "cannot separate them. That favors the model that is easier to explain "
             "to a credit committee or a regulator.")
     low, high = test["champion_vs"]["Credit score only"]
     matrix = [["Actually defaulted", count(cut["true_positives"]),
@@ -384,18 +386,15 @@ even a good model flags many borrowers who end up paying.
 **Calibration.** The average predicted probability is
 {pct(c['mean_predicted'])} against an actual rate of {pct(c['actual_rate'])}. With
 {count(r.training['test_loans'])} loans the margin of error is
-{test['calibration_margin'] * 100:.1f} points, so the predictions are on target. The
-score distribution barely moved either (population stability index
-{test['psi']:.3f}; under 0.10 is considered stable).
-
-{figure("calibration")}
+{test['calibration_margin'] * 100:.1f} points, so this vintage alone shows no problem.
+Section 11 finds a small lean toward predicting too much. The score distribution
+barely moved (population stability index {test['psi']:.3f}; under 0.10 is considered
+stable).
 
 **Ranking power.** The riskiest 10% of loans default at
 {pct(test['top_decile_rate'])} and contain
 {pct(test['top_decile_capture'], 0)} of all defaults. The safest half default at
 {pct(test['bottom_half_rate'])}.
-
-{figure("deciles")}
 
 **As a review flag.** Suppose loans with a predicted probability of at least
 {pct(cut['flag_cutoff'])} (the KS-optimal point on training data) go to manual
@@ -404,17 +403,23 @@ review. That flags {pct(cut['flag_rate'], 0)} of loans, catches
 the time:
 
 {table(["", "Flagged", "Not flagged"], matrix)}
+
+{figure("calibration")}
 """
 
 
 def predictor_section(r):
     rows = [[row.label, f"{row.odds_ratio:.2f}",
              f"{row.ci_low:.2f}-{row.ci_high:.2f}",
-             "<0.001" if row.p_value < 0.001 else f"{row.p_value:.3f}"]
+             "<0.001" if row.p_value < 0.001 else f"{row.p_value:.3f}",
+             f"{row.average:.2f}"]
             for row in r.odds.itertuples()]
     odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
     tested = len(odds)
+    effects = r.odds.set_index("term")
+    direct, term = effects.loc["channel_Direct"], effects.loc["term_months"]
     lgd = r.lgd
+    electric = r.redraws.loc["electric_lgd", "average"]
     logistic, forest = (r.tables[f"importance_{name}"]["label"].str.lower()
                         for name in ("logistic", "forest"))
     return f"""## 7. What predicts default
@@ -437,10 +442,15 @@ standardized, so each odds ratio is the effect of a one standard deviation
 increase, holding the others fixed. Statistically significant effects (p < 0.05),
 strongest first:
 
-{table(["Feature", "Odds ratio", "95% CI", "p-value"], rows)}
+{table(["Feature", "Odds ratio", "95% CI", "p-value",
+        f"Average of {REDRAWS} redraws"], rows)}
 
 I tested {tested} effects, so about {tested * 0.05:.0f} would pass p < 0.05 by luck
-alone. The ones below 0.01 are the safest to rely on.
+alone. The last column is a stronger check: it averages the same regression over
+{REDRAWS} new random portfolios (section 11). Most effects keep their size, but two were
+mostly luck: the direct channel ({direct['odds_ratio']:.2f} here,
+{direct['average']:.2f} on average) and loan term ({term['odds_ratio']:.2f} here,
+{term['average']:.2f} on average). A small p-value does not mean the size is right.
 
 A one standard deviation higher credit score multiplies the odds of default by
 {odds['credit_score']:.2f}. The features I engineered add to it: the same step up
@@ -450,8 +460,8 @@ in LTV multiplies the odds by {odds['ltv']:.2f}, in DTI by
 The depreciation rate has no clear effect of its own on whether a borrower
 defaults (odds ratio {odds['depreciation_rate']:.2f}, not significant). It matters
 after a default: {lgd.idxmax().lower()} cars, which lose value fastest, cost the
-lender {pct(lgd.max(), 0)} of the balance, against {pct(lgd.min(), 0)} for
-{lgd.idxmin().lower()}s.
+lender {pct(lgd.max(), 0)} of the balance ({pct(electric, 0)} on average in the
+redraws), against {pct(lgd.min(), 0)} for {lgd.idxmin().lower()}s.
 """
 
 
@@ -523,7 +533,8 @@ Across the portfolio expected loss is {money(p['expected_loss'])}
 ({pct(p['el_rate'], 2)} of dollars lent). As a back-test, the method predicted
 {money(p['test_predicted_loss'])} of losses for the 2024 vintage and
 {money(p['test_actual_loss'])} actually occurred. The difference is within the margin
-of error (95% interval for the actual figure: {money(low)} to {money(high)}).
+of error (95% interval for the actual figure: {money(low)} to {money(high)}), but
+section 11 shows that the method does lean high.
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
@@ -546,12 +557,12 @@ balance.
 {table(["Credit tier", "Loans", "Default rate", "Avg APR", "EL rate",
         "Annual return"], rows)}
 
-{figure("loss_concentration")}
-
 Subprime loans earn {signed_pct(subprime['annual_return'])} a year here because
 APRs averaging {pct(subprime['avg_apr'])} more than cover their losses. Super
 prime earns only {signed_pct(super_prime['annual_return'])}: competitive rates
 leave almost no margin over the cost of funds.
+
+{figure("loss_concentration")}
 
 Tier alone hides risk. Within prime, loans in model band {first['risk_band']}
 returned {signed_pct(first['annual_return'])} a year, while band
@@ -566,8 +577,8 @@ def pricing_section(r):
     pr = r.pricing
     groups = r.tables["pricing_test"]
     above, below = (row for _, row in groups.iterrows())
-    rows = [[row.group, count(row.loans), pct(row.avg_apr), pct(row.default_rate),
-             return_with_interval(row), money(row.profit)]
+    rows = [[row.group, count(row.loans), pct(row.avg_apr),
+             pct(row.avg_break_even_apr), return_with_interval(row), money(row.profit)]
             for row in groups.itertuples()]
     inside, bands = expected_inside_interval(r)
     far_below = r.tables["return_by_margin"].iloc[0]
@@ -585,11 +596,13 @@ average balance by {pct(1 - pr['balance_factor'], 0)}.
 
 On the 2024 vintage, which played no part in building the model:
 
-{table(["Group", "Loans", "Avg APR", "Default rate", "Annual return (95% interval)",
-        "24-month profit"], rows)}
+{table(["Group", "Loans", "Avg APR", "Break-even APR",
+        "Annual return (95% interval)", "Profit"], rows)}
 
-The two groups default at about the same rate. The second one simply charges
-{(above['avg_apr'] - below['avg_apr']) * 100:.1f} points less.
+On average the first group pays
+{(above['avg_apr'] - above['avg_break_even_apr']) * 100:.1f} points more than it needs
+to, and the second {(below['avg_break_even_apr'] - below['avg_apr']) * 100:.1f} points
+less.
 
 **Can the break-even rate be trusted?** I sorted the 2024 loans by the gap between
 their APR and their break-even APR. Realized returns rise with the gap and land close
@@ -601,15 +614,15 @@ money was lost on the {count(far_below['loans'])} loans that were further below.
 
 {new_car_text(r)}
 
-{ltv_text(r)}
-
-{example_table(r)}
-
 {funding_text(r)}
 
 The {count(pr['promo_loans'])} loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
 just for being a promotion.
+
+{ltv_text(r)}
+
+{example_table(r)}
 """
 
 
@@ -617,25 +630,13 @@ def new_car_text(r):
     pr = r.pricing
     loans = r.tables["pricing_by_condition"].set_index("condition")["loans"]
     share = underpriced_grid(r)["New"]
-    groups = r.tables["underpriced_by_condition"]
-    rows = [[f"{row.period}, {row.condition.lower()} cars", count(row.loans),
-             signed_pct(row.expected_return), return_with_interval(row)]
-            for row in groups.itertuples()]
     return f"""**Most underpriced loans are for new cars.** New cars are
 {pct(loans['New'] / loans.sum(), 0)} of the 2024 loans, but
 {pct(pr['new_share_of_underpriced'], 0)} of the underpriced ones and
 {pct(pr['new_share_of_shortfall'], 0)} of the {money(pr['shortfall'])} those loans were
 expected to fall short. New-car rates are so competitive that a little extra risk
 wipes out the margin: {pct(share['Super Prime'], 0)} of super prime new-car loans are
-below break-even, and {pct(share['Prime'], 0)} of prime ones.
-
-{table(["Underpriced loans", "Loans", "Expected return",
-        "Realized return (95% interval)"], rows)}
-
-The 2024 used-car figure rests on only {count(groups['loans'].iloc[-1])} loans, so its
-interval is very wide. The larger 2022-2023 groups, whose default
-probabilities come from models that had not seen those loans, came in close to what
-was expected."""
+below break-even, and {pct(share['Prime'], 0)} of prime ones."""
 
 
 def ltv_text(r):
@@ -783,7 +784,46 @@ important features are {top}.
 ({pct(e['flagged_share'])}) had at least one late payment in the first six months.
 {pct(e['flagged_default_rate'], 0)} of them went on to default, against
 {pct(e['clean_default_rate'])} of loans with no late payments. They account for
-{pct(e['flagged_capture'], 0)} of later defaults.
+{pct(e['flagged_capture'], 0)} of later defaults. With so few loans the
+{pct(e['flagged_default_rate'], 0)} is uncertain: the redraws in section 11 average
+{pct(r.redraws.loc['late_payer_default_rate', 'average'], 0)}.
+"""
+
+
+def robustness_section(r):
+    draws = r.tables["robustness_draws"].iloc[1:]
+    wins = (draws["lead_over_forest"] > 0).sum()
+    late, loss = (r.redraws.loc[name] for name in
+                  ("late_payer_default_rate", "loss_ratio"))
+    electric, auc = r.redraws.loc["electric_lgd"], r.redraws.loc["auc"]
+    return f"""## 11. Would another random draw tell the same story?
+
+Everything above comes from one random portfolio, so some of it could be luck. A real
+lender cannot rerun history, but a simulation can. I created {REDRAWS} more portfolios
+with new random seeds, refit both models with the same settings and recomputed the
+main results:
+
+{table(["Result", "This report", f"Average of {REDRAWS} redraws", "Lowest to highest"],
+       redraw_rows(r).values())}
+
+**What holds.** The model ranked loans better than the credit score alone in all
+{REDRAWS} portfolios, and better than the random forest in {wins}. Loans priced below
+break-even never made money, and loans above 120% loan-to-value always earned much less
+than the rest. The AUCs range from {auc['lowest']:.3f} to {auc['highest']:.3f}, close to
+the bootstrap interval in section 6, so that interval was a fair measure of luck.
+
+{figure("redraw_returns")}
+
+**What was partly luck.** Four numbers fall outside the range of all {REDRAWS} redraws:
+the {pct(late['here'], 0)} default rate after an early late payment, the
+{pct(electric['here'], 0)} loss on electric cars, and the effects of direct loans and loan
+length (section 7). The averages are better estimates.
+
+**What one vintage could not show.** The method predicted too much loss in all {REDRAWS}
+redraws, by {pct(loss['average'] - 1, 0)} on average. It learned from 2022-2023 loans,
+which I simulated as slightly riskier than 2024. A real lender faces the same problem
+when the economy improves. The error is on the safe side for reserves, but it also makes
+some loans look more underpriced than they are.
 """
 
 
@@ -793,7 +833,7 @@ def closing_section(r):
     ltv = r.tables["return_by_ltv"].set_index("ltv_band")["annual_return"]
     profit = r.tables["pricing_test"]["profit"].sum()
     references = "\n".join(f"{i}. {text}" for i, text in enumerate(REFERENCES, 1))
-    return f"""## 11. Power BI dashboard
+    return f"""## 12. Power BI dashboard
 
 `dashboard/AutoLoanRisk.pbip` has three pages, each with vintage, condition and
 vehicle class filters:
@@ -805,7 +845,7 @@ vehicle class filters:
 - **Loss and Pricing** - return by tier and risk band, share of expected loss,
   and a pricing table by tier.
 
-## 12. Recommendations
+## 13. Recommendations
 
 1. **Price on risk within tiers.** Flag applications whose APR is below the
    break-even APR, starting with new-car loans to prime and super prime borrowers,
@@ -825,11 +865,11 @@ vehicle class filters:
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
    to absorb the {money(p['stress_el'] - p['stress_base_el'])}
    ({pct(p['stress_increase'], 0)}) that the stress case adds.
-6. **Monitor the model.** It was on target for 2024, but markets change. Check
-   calibration and the population stability index on each new vintage, and refit when
-   either one drifts.
+6. **Monitor the model.** It leans slightly high for 2024 because it learned from
+   riskier years. Check calibration and the population stability index on each new
+   vintage, and refit when either one drifts.
 
-## 13. Limitations and next steps
+## 14. Limitations and next steps
 
 - The data is simulated. Effects such as the size of the gig-work penalty come
   from my assumptions, not from evidence.
@@ -873,11 +913,11 @@ def build_markdown(r):
     if r.author:
         title += f"\n\n**{r.author}**"
     sections = [
-        title, summary_section(r), "<!-- pagebreak -->",
-        data_section(r), feature_section(r), exploration_section(r),
-        method_section(r), results_section(r), predictor_section(r),
-        loss_section(r), return_section(r), pricing_section(r), cutoff_section(r),
-        stress_section(r), fairness_section(r), early_section(r), closing_section(r),
+        title, summary_section(r), data_section(r), feature_section(r),
+        exploration_section(r), method_section(r), results_section(r),
+        predictor_section(r), loss_section(r), return_section(r), pricing_section(r),
+        cutoff_section(r), stress_section(r), fairness_section(r), early_section(r),
+        robustness_section(r), closing_section(r),
     ]
     return "\n\n".join(section.strip() for section in sections) + "\n"
 

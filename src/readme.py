@@ -4,6 +4,7 @@ import re
 
 from src import config
 from src.results import join_words, load_results, money, pct, signed_pct
+from src.robustness import REDRAWS
 
 START, END = "<!-- results:start -->", "<!-- results:end -->"
 
@@ -38,6 +39,9 @@ def results_block(r):
         f"- **Early warning:** adding six months of payment history lifts AUC "
         f"from {r.early['origination']['auc']:.3f} to "
         f"{r.early['early']['auc']:.3f} on loans still open.",
+        f"- **Luck check:** the pricing results held in all {REDRAWS} new random "
+        f"portfolios I simulated. A few smaller numbers were partly luck; section 11 "
+        f"of the report lists them.",
     ]
     return "\n".join([START, "", *rows, "", *bullets, "", END])
 

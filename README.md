@@ -27,6 +27,7 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 - **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
 - **Stress test:** expected loss rises from $12.1M to $17.8M.
 - **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.799 on loans still open.
+- **Luck check:** the pricing results held in all 20 new random portfolios I simulated. A few smaller numbers were partly luck; section 11 of the report lists them.
 
 <!-- results:end -->
 
@@ -65,6 +66,7 @@ with Python 3.12; another operating system may differ in the last decimals.
 | Out-of-time evaluation and interpretation | `src/evaluate.py` | `outputs/tables/`, `outputs/metrics.json` |
 | Expected loss, pricing, cutoff, stress test | `src/portfolio.py` | `outputs/tables/` |
 | Fair-lending check by age | `src/fair_lending.py` | `outputs/tables/` |
+| Repeat the main results on 20 new random portfolios | `src/robustness.py` | `outputs/tables/` |
 | Charts | `src/visualize.py` | `outputs/figures/` |
 | Power BI project, checked without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py` | `dashboard/` |
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |

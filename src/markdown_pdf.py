@@ -33,7 +33,7 @@ RULE = colors.HexColor("#c2c2c2")
 def make_styles():
     base = getSampleStyleSheet()
     body = ParagraphStyle("body", parent=base["BodyText"], fontName="Helvetica",
-                          fontSize=10, leading=13.5, textColor=INK, spaceAfter=6,
+                          fontSize=10, leading=13, textColor=INK, spaceAfter=5,
                           allowWidows=0, allowOrphans=0)
     heading = dict(parent=body, fontName="Helvetica-Bold", keepWithNext=True)
     return {

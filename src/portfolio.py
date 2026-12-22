@@ -259,7 +259,6 @@ def segment_summary(df, by):
         balance_years=("avg_balance_years", "sum"),
     ).reset_index()
     table["el_rate"] = table["expected_loss"] / table["originations"]
-    table["loss_rate"] = table["net_loss"] / table["originations"]
     # Annual profit per dollar of average balance outstanding.
     table["annual_return"] = table["profit"] / table["balance_years"]
     for column in ["originations", "expected_loss"]:
@@ -378,9 +377,6 @@ def analyze_pricing(df, test, balance_factor):
     save_table(example_pair(test), "example_pair")
 
     # The remaining tables use every vintage, to get enough loans per group.
-    period = np.where(df["vintage"] < config.TEST_VINTAGE, "2022-2023", "2024")
-    save_table(return_table(df.assign(period=period)[df["underpriced"]],
-                            ["period", "condition"]), "underpriced_by_condition")
     save_table(return_table(df, ["ltv_band"]), "return_by_ltv")
     save_table(return_table(df, ["credit_tier", "ltv_band"]), "return_by_tier_ltv")
     high_ltv = df["ltv"] > LTV_BINS[-2]

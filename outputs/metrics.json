@@ -162,8 +162,8 @@
     "promo_loans": 399
   },
   "fair_lending": {
-    "auc_without": 0.7732268995372443,
-    "auc_with": 0.7728929690998656,
+    "auc_without": 0.7738296760710555,
+    "auc_with": 0.7734214061800269,
     "age_correlation": {
       "credit_history_years": 0.8559412434886826,
       "first_time_buyer": -0.2790103351502492,

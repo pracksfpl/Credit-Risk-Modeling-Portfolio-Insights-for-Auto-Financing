@@ -1,14 +1,16 @@
 """Rebuild every result in the repository:  python run_pipeline.py
 
 Data -> features -> market comparison -> models -> portfolio analysis ->
-fair-lending check -> figures -> dashboard -> report -> slides -> README results.
+fair-lending check -> redraws -> figures -> dashboard -> report -> slides ->
+README results.
 The same seed gives the same outputs every time.
 """
 
 import time
 
 from src import (benchmarks, evaluate, export_powerbi, fair_lending, features,
-                 generate_data, portfolio, readme, report, slides, train, visualize)
+                 generate_data, portfolio, readme, report, robustness, slides, train,
+                 visualize)
 
 STEPS = [
     ("Generate synthetic data", generate_data),
@@ -18,6 +20,7 @@ STEPS = [
     ("Evaluate on the 2024 test vintage", evaluate),
     ("Analyze the portfolio", portfolio),
     ("Check fair lending by age", fair_lending),
+    ("Repeat the main results on new random portfolios", robustness),
     ("Draw figures", visualize),
     ("Build the Power BI project", export_powerbi),
     ("Write the technical report", report),

@@ -149,7 +149,7 @@ def negative_equity():
     price, down = 32_000, 0.05
     amount = price * (1.08 - down)
     balance = finance.remaining_balance(amount, 0.09, 72, months)
-    fig, ax = plt.subplots(figsize=(8, 4.2))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     ax.plot(months, balance, color=INK, linewidth=2, label="Loan balance")
     for vclass, color in [("Pickup", BLUE), ("SUV", AQUA), ("Electric", ORANGE)]:
         value = finance.projected_value(
@@ -212,22 +212,32 @@ def roc_and_precision_recall():
     save(fig, "roc_pr_curves")
 
 
-def calibration():
+def calibration_and_capture():
     predictions = load_processed("test_predictions")
-    fig, ax = plt.subplots(figsize=(6, 4.6))
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
     top = 0
     for name in ["Logistic Regression", "Random Forest"]:
         bins = pd.qcut(predictions[name], 10, labels=False, duplicates="drop")
         grouped = predictions.groupby(bins)[[name, TARGET]].mean()
-        ax.plot(grouped[name], grouped[TARGET], marker="o", markersize=6,
-                linewidth=2, color=MODEL_COLORS[name], label=name)
+        axes[0].plot(grouped[name], grouped[TARGET], marker="o", markersize=6,
+                     linewidth=2, color=MODEL_COLORS[name], label=name)
         top = max(top, grouped.to_numpy().max())
     top *= 1.1
-    ax.plot([0, top], [0, top], color=AXIS, linewidth=1, label="Perfect calibration")
-    ax.set(xlim=(0, top), ylim=(0, top), xlabel="Average predicted PD",
-           ylabel="Actual default rate", title="Calibration by decile (test)")
-    percent_axis(ax.xaxis, ax.yaxis)
-    ax.legend()
+    axes[0].plot([0, top], [0, top], color=AXIS, linewidth=1,
+                 label="Perfect calibration")
+    axes[0].set(xlim=(0, top), ylim=(0, top), xlabel="Average predicted PD",
+                ylabel="Actual default rate",
+                title="Default rate in ten groups of predicted risk")
+    axes[0].legend()
+
+    share = np.arange(0, 11) / 10
+    captured = np.concatenate([[0], load_table("deciles")["cum_defaults_captured"]])
+    axes[1].plot(share, captured, color=BLUE, linewidth=2, marker="o", markersize=5)
+    axes[1].plot([0, 1], [0, 1], color=AXIS, linewidth=1)
+    axes[1].set(title="Share of defaults captured",
+                xlabel="Share of loans reviewed, riskiest first")
+    for ax in axes:
+        percent_axis(ax.xaxis, ax.yaxis)
     save(fig, "calibration")
 
 
@@ -247,26 +257,6 @@ def feature_importance():
         ax.grid(axis="y", visible=False)
     save(fig, "feature_importance",
          "Bar = average over six groups of unseen loans; line = lowest to highest")
-
-
-def decile_chart():
-    table = load_table("deciles")
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
-    deciles = table["decile"].astype(str)
-    bars = axes[0].bar(deciles, table["default_rate"], color=BLUE, width=0.7)
-    label_bars(axes[0], bars[:3], table["default_rate"][:3])
-    axes[0].set(title="Default rate by risk decile", xlabel="Decile (1 = riskiest)")
-    axes[0].grid(axis="x", visible=False)
-    share = np.arange(0, 11) / 10
-    captured = np.concatenate([[0], table["cum_defaults_captured"]])
-    axes[1].plot(share, captured, color=BLUE, linewidth=2, marker="o", markersize=5)
-    axes[1].plot([0, 1], [0, 1], color=AXIS, linewidth=1)
-    axes[1].set(title="Share of defaults captured",
-                xlabel="Share of loans reviewed, riskiest first")
-    percent_axis(axes[1].xaxis)
-    for ax in axes:
-        percent_axis(ax.yaxis)
-    save(fig, "deciles")
 
 
 # ---------------------------------------------------------------------------
@@ -300,7 +290,7 @@ def return_by_tier_and_band():
                           values="annual_return").reindex(index=tiers, columns=bands)
     counts = table.pivot(index="credit_tier", columns="risk_band",
                          values="loans").reindex(index=tiers, columns=bands)
-    fig, ax = plt.subplots(figsize=(8, 4.2))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     ax.imshow(np.ma.masked_invalid(returns.to_numpy(dtype=float)), cmap=DIVERGING,
               norm=TwoSlopeNorm(vcenter=0, vmin=-0.08, vmax=0.12), aspect="auto")
     for i, tier in enumerate(tiers):
@@ -409,11 +399,35 @@ def stress_chart():
     save(fig, "stress_test")
 
 
+def redraw_returns():
+    """Do the pricing results hold in other simulated portfolios?"""
+    draws = load_table("robustness_draws")
+    here, redraws = draws.iloc[0], draws.iloc[1:]
+    groups = {"priced_return": "Priced above break-even",
+              "underpriced_return": "Priced below break-even",
+              "other_ltv_return": "Loan-to-value up to 120%",
+              "high_ltv_return": "Loan-to-value above 120%"}
+    names, rows = list(groups), np.arange(len(groups))
+    fig, ax = plt.subplots(figsize=(8, 2.7))
+    ax.axvline(0, color=AXIS, linewidth=1)
+    ax.scatter(redraws[names].to_numpy(), np.tile(rows, (len(redraws), 1)), s=75,
+               color=BLUE, alpha=0.4, edgecolor="white", label="20 new portfolios")
+    ax.scatter(here[names], rows, s=70, color=ORANGE, marker="D", edgecolor="white",
+               zorder=3, label="This report")
+    ax.set_yticks(rows, groups.values())
+    ax.set_ylim(len(groups) - 0.4, -0.6)
+    ax.set_title("Annual return in this portfolio and in 20 new ones")
+    ax.grid(axis="y", visible=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2)
+    percent_axis(ax.xaxis)
+    save(fig, "redraw_returns")
+
+
 CHARTS = [default_by_tier, risk_heatmaps, segment_defaults, negative_equity,
-          vintage_curves, roc_and_precision_recall, calibration,
-          feature_importance, decile_chart, loss_concentration,
+          vintage_curves, roc_and_precision_recall, calibration_and_capture,
+          feature_importance, loss_concentration,
           return_by_tier_and_band, return_by_margin, ltv_pricing,
-          cutoff_tradeoff, stress_chart]
+          cutoff_tradeoff, stress_chart, redraw_returns]
 
 
 def main():

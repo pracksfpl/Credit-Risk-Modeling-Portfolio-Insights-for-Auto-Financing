@@ -9,7 +9,8 @@ import pytest
 
 from src import config
 from src.results import (bands_for_tier, expected_inside_interval, leading_vintage,
-                         load_results, underpriced_grid)
+                         load_results, redraw_rows, underpriced_grid)
+from src.robustness import REDRAWS
 
 pytestmark = pytest.mark.skipif(not config.METRICS_FILE.exists(),
                                 reason="run python run_pipeline.py first")
@@ -25,7 +26,7 @@ def test_model_beats_the_credit_score_alone(r):
     assert low > 0
 
 
-def test_predictions_are_on_target_for_2024(r):
+def test_2024_errors_are_within_the_margin_of_error(r):
     gap = abs(r.champion["mean_predicted"] - r.champion["actual_rate"])
     assert gap < r.test["calibration_margin"]
     low, high = r.portfolio["test_actual_loss_interval"]
@@ -103,9 +104,9 @@ def test_tier_returns(r):
 def test_underpriced_loans_lose_money(r):
     _, high = r.pricing["underpriced_return_interval"]
     assert high < 0 < r.pricing["priced_return"]
-    # "The two groups default at about the same rate."
-    rates = r.tables["pricing_test"]["default_rate"]
-    assert abs(rates[0] - rates[1]) < 0.01
+    above, below = r.tables["pricing_test"].to_dict("records")
+    assert above["avg_apr"] > above["avg_break_even_apr"]
+    assert below["avg_apr"] < below["avg_break_even_apr"]
 
 
 def test_realized_returns_follow_the_expected_ones(r):
@@ -124,12 +125,6 @@ def test_most_underpriced_loans_are_new_cars(r):
     assert r.pricing["new_share_of_underpriced"] > 0.5
     assert r.pricing["new_share_of_shortfall"] > 0.5
     assert underpriced_grid(r).loc["Super Prime", "New"] > 0.4
-    # "The larger 2022-2023 groups came in close to what was expected."
-    groups = r.tables["underpriced_by_condition"]
-    early = groups[groups["period"] == "2022-2023"]
-    assert (early["annual_return"] - early["expected_return"]).abs().max() < 0.005
-    assert early["expected_return"].between(early["return_low"],
-                                            early["return_high"]).all()
 
 
 def test_apr_ignores_loan_to_value_but_break_even_does_not(r):
@@ -198,8 +193,51 @@ def test_fair_lending_statements(r):
     assert ages["not_repriced"].is_monotonic_decreasing
     assert ages["not_reviewed_ratio"].iloc[0] < 0.80 < ages["not_repriced_ratio"].min()
     assert fair["auc_without"] > fair["auc_with"] - 0.001   # "nothing was lost"
+    cv = r.tables["cv_results"].set_index(["stage", "model"])["cv_auc"]
+    assert fair["auc_without"] == pytest.approx(
+        cv["origination", "Logistic Regression"], abs=1e-4)
     retired = r.tables["odds_ratios"].set_index("term").loc["employment_type_Retired"]
     assert retired["odds_ratio"] < 1 and retired["p_value"] > 0.05
+
+
+@pytest.fixture
+def redraws(r):
+    return r.tables["robustness_draws"].iloc[1:]
+
+
+def test_first_draw_repeats_the_main_results(r):
+    here = r.redraws["here"]
+    for name, value in {
+            "auc": r.champion["auc"],
+            "underpriced_return": r.pricing["underpriced_return"],
+            "high_ltv_return": r.pricing["high_ltv_return"],
+            "late_payer_default_rate": r.early["flagged_default_rate"],
+            "electric_lgd": r.lgd["Electric"]}.items():
+        assert here[name] == pytest.approx(value, rel=1e-3), name
+
+
+def test_conclusions_hold_in_every_redraw(r, redraws):
+    assert len(redraws) == REDRAWS
+    assert (redraws["lead_over_score"] > 0).all()
+    assert (redraws["lead_over_forest"] > 0).mean() > 0.7
+    assert (redraws["underpriced_return"] < 0).all()
+    assert (redraws["high_ltv_return"] < redraws["other_ltv_return"] - 0.01).all()
+    assert (redraws["worst_vintage"] == 2022).mean() > 0.6
+    # "The method predicted too much loss in all of them."
+    assert (redraws["loss_ratio"] > 1).all()
+    # "Close to the bootstrap interval in section 6."
+    auc = r.redraws.loc["auc"]
+    assert auc["lowest"] == pytest.approx(r.champion["auc_ci_low"], abs=0.01)
+    assert auc["highest"] == pytest.approx(r.champion["auc_ci_high"], abs=0.01)
+
+
+def test_numbers_called_luck_are_outside_the_redraws(r):
+    quoted = [*redraw_rows(r), *("odds_" + r.odds["term"])]
+    table = r.redraws.loc[quoted]
+    typical = table["here"].between(table["lowest"], table["highest"])
+    assert set(table.index[~typical]) == {
+        "late_payer_default_rate", "electric_lgd", "odds_channel_Direct",
+        "odds_term_months"}
 
 
 def test_scores_are_stable_between_vintages(r):
