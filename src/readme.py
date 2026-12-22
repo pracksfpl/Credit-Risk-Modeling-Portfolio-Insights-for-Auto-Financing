@@ -34,7 +34,8 @@ def results_block(r):
         f"- **Concentration:** subprime tiers are "
         f"{pct(p['subprime_share_of_originations'])} of dollars lent and "
         f"{pct(p['subprime_share_of_expected_loss'])} of expected loss.",
-        f"- **Stress test:** expected loss rises from "
+        f"- **Stress test:** a repeat of the 2006-09 rise in auto delinquency and the "
+        f"2022 drop in used-car prices lifts expected loss from "
         f"{money(p['stress_base_el'])} to {money(p['stress_el'])}.",
         f"- **Early warning:** adding six months of payment history lifts AUC "
         f"from {r.early['origination']['auc']:.3f} to "

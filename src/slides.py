@@ -85,13 +85,13 @@ def add_bullets(slide, box, items, size=18):
         properties.append(bullet)
 
 
-def add_panel(slide, box, fill=PALE):
+def add_panel(slide, box):
+    """A pale rectangle that sits behind text."""
     shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *inches(box))
     shape.fill.solid()
-    shape.fill.fore_color.rgb = fill
+    shape.fill.fore_color.rgb = PALE
     shape.line.fill.background()
     shape.shadow.inherit = False
-    return shape
 
 
 def add_stat(slide, box, value, caption, color=BLUE):
@@ -117,9 +117,8 @@ def blank_slide(deck, title, notes, box=(0.6, 0.35, 12.1, 0.95), size=28,
 
 
 def new_slide(deck, title, notes):
-    """The standard slide: title, accent line and page number."""
+    """The standard slide: title and page number."""
     slide = blank_slide(deck, title, notes)
-    add_panel(slide, (0.62, 1.38, 1.1, 0.07), fill=BLUE)
     add_text(slide, (12.0, 6.98, 0.9, 0.35), [str(len(deck.slides))], size=11,
              color=MUTED, align=PP_ALIGN.RIGHT)
     return slide
@@ -263,12 +262,11 @@ def title_slide(deck, r):
         box=(0.85, 1.5, 11.5, 2.5), size=40, color=WHITE)
     slide.background.fill.solid()
     slide.background.fill.fore_color.rgb = NAVY
-    add_panel(slide, (0.9, 4.15, 1.6, 0.08), fill=BLUE)
     lines = [f"Predicting 24-month default on a simulated portfolio of "
              f"{count(r.portfolio['loans'])} auto loans"]
     if r.author:
         lines.append(r.author)
-    add_text(slide, (0.85, 4.4, 11.5, 1.4), lines, size=20, color=WHITE)
+    add_text(slide, (0.85, 4.1, 11.5, 1.4), lines, size=20, color=WHITE)
 
 
 def summary_slide(deck, r):
@@ -537,7 +535,9 @@ def pricing_slide(deck, r):
         "sorted by how far the APR is above or below break-even. Realized returns "
         "follow the expected ones, so the break-even rate can be trusted. If asked "
         "about look-ahead: with only what was known in January 2024, the flagged "
-        f"loans still returned {signed_pct(known)} a year.")
+        f"loans still returned {signed_pct(known)} a year. If asked about the "
+        f"{pct(config.COST_OF_FUNDS)} funding cost: US banks averaged 2.6% in 2024 and "
+        "consumer lenders 3.8% (FDIC).")
     table = r.tables["return_by_margin"]
     add_text(slide, (0.6, 1.7, 8.4, 0.45),
              ["Annual return by APR minus break-even APR (points)"], size=18, bold=True)
@@ -592,7 +592,8 @@ def stress_slide(deck, r):
     slide = new_slide(
         deck, f"A recession scenario raises expected loss "
               f"{pct(p['stress_increase'], 0)}",
-        "Two shocks together: default odds up and auction prices down. Banks must "
+        "Two real shocks together: auto delinquency rose this much from the end of "
+        "2006 to early 2009, and used-car prices fell this much in 2022. Banks must "
         "reserve for the whole loan term, so a real reserve would be higher than "
         "this 24-month figure.")
     table = r.tables["stress_test"]
@@ -611,7 +612,9 @@ def stress_slide(deck, r):
          "capital.",
          {"size": 15}),
     ])
-    add_footnote(slide, "Expected loss as a share of dollars lent, by credit tier.")
+    add_footnote(slide, "Expected loss as a share of dollars lent. Shocks sized on "
+                        "2006-09 auto delinquency (Federal Reserve) and 2022 used-car "
+                        "prices (Cox Automotive).")
 
 
 def early_slide(deck, r):

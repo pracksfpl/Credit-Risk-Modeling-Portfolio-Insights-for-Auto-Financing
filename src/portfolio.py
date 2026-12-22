@@ -174,6 +174,11 @@ def annual_return(loans):
     return loans["profit"].sum() / loans["avg_balance_years"].sum()
 
 
+def annual_loss(loans):
+    """Net loss per dollar of average balance, per year."""
+    return loans["net_loss"].sum() / loans["avg_balance_years"].sum()
+
+
 def return_summary(loans):
     """What the model expected a group of loans to earn, and what it earned."""
     low, high = bootstrap_interval(loans[["profit", "avg_balance_years"]],
@@ -450,6 +455,7 @@ def analyze_losses(df, test, recoveries, loss_model):
     lgd_model, payments_made = loss_model
     total, expected = df["loan_amount"].sum(), df["expected_loss"].sum()
     subprime = df[df["credit_tier"].isin(["Deep Subprime", "Subprime"])]
+    by_condition = test.groupby("condition")
     save_metrics("portfolio", {
         "loans": len(df),
         "originations": total,
@@ -471,6 +477,10 @@ def analyze_losses(df, test, recoveries, loss_model):
         "test_predicted_loss": test["expected_loss"].sum(),
         "test_actual_loss": test["net_loss"].sum(),
         "test_actual_loss_interval": list(loss_interval),
+        "test_annual_loss": {"All": annual_loss(test),
+                             **{name: annual_loss(g) for name, g in by_condition}},
+        "test_used_share_of_dollars": (by_condition["loan_amount"].sum()["Used"]
+                                       / test["loan_amount"].sum()),
         "vintage_p_value": vintage_p_value,
         "stress_base_el": stress_totals["base_el"],
         "stress_el": stress_totals["stressed_el"],

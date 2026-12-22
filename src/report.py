@@ -67,6 +67,21 @@ REFERENCES = [
     "\"Interagency Policy Statement on Allowances for Credit Losses.\" "
     "[federalreserve.gov](https://www.federalreserve.gov/frrs/guidance/"
     "interagency-policy-statement-on-allowances-for-credit-losses.htm)",
+    "Ally Financial, \"Ally Financial Reports Fourth Quarter and Full-Year 2024 "
+    "Financial Results,\" press release (Form 8-K, Exhibit 99.1), January 2025. "
+    "[sec.gov](https://www.sec.gov/Archives/edgar/data/40729/000119312525009950/"
+    "d891549dex991.htm)",
+    "Federal Deposit Insurance Corporation, \"Quarterly Banking Profile, Fourth "
+    "Quarter 2024,\" Table III-A, cost of funding earning assets. [fdic.gov](https://"
+    "www.fdic.gov/quarterly-banking-profile/quarterly-banking-profile-fourth-quarter-"
+    "2024.pdf)",
+    "Board of Governors of the Federal Reserve System, \"A Note on Recent Dynamics of "
+    "Consumer Delinquency Rates,\" FEDS Notes, November 24, 2025, data for Figure 1. "
+    "[federalreserve.gov](https://www.federalreserve.gov/econres/notes/feds-notes/"
+    "a-note-on-recent-dynamics-of-consumer-delinquency-rates-accessible-20251124.htm)",
+    "Cox Automotive, \"Wholesale Used-Vehicle Prices Increase in December\" (Manheim "
+    "Used Vehicle Value Index), January 9, 2023. [coxautoinc.com](https://"
+    "www.coxautoinc.com/market-insights/december-2022-muvvi/)",
 ]
 
 
@@ -113,7 +128,8 @@ originated 2022-2024.
   {signed_pct(pr['other_ltv_return'])} for all others.
 - Subprime and deep subprime are {pct(p['subprime_share_of_originations'])} of
   dollars lent but {pct(p['subprime_share_of_expected_loss'])} of expected loss.
-- In a recession-style stress test, expected loss rises
+- In a stress test sized on 2006-09 delinquency and 2022 used-car prices, expected
+  loss rises
   {pct(p['stress_increase'], 0)}.
 - I repeated the analysis on {REDRAWS} new random portfolios. The pricing results held
   in all of them, but a few smaller numbers here were partly luck (section 11).
@@ -555,6 +571,7 @@ def loss_section(r):
                  money(row.actual_loss)]
                 for row in r.tables["backtest_by_tier"].itertuples()]
     low, high = p["test_actual_loss_interval"]
+    yearly = p["test_annual_loss"]
     return f"""## 8. Portfolio insights
 
 ### Expected loss
@@ -582,6 +599,12 @@ section 11 shows that the method does lean high.
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
+
+**Are losses this size realistic?** The 2024 loans lost {pct(yearly['All'])} of their
+average balance a year (new cars {pct(yearly['New'])}, used cars
+{pct(yearly['Used'])}). Ally Financial, a large US auto lender, charged off 2.16% in
+2024 [9], with more used cars in its mix: 69% of its retail volume that year, against
+{pct(p['test_used_share_of_dollars'], 0)} here.
 """
 
 
@@ -727,7 +750,9 @@ def funding_text(r):
              signed_pct(row.priced_return)] for row in funding.itertuples()]
     lowest = funding.iloc[0]
     return f"""**How much depends on the funding cost?** The {pct(config.COST_OF_FUNDS)}
-rate is my assumption, so I repeated the 2024 test with others:
+rate is my assumption. In 2024 US banks as a whole paid 2.61% to fund their earning
+assets, and banks that focus on consumer loans paid 3.84% [10]. I repeated the 2024
+test with rates on both sides:
 
 {table(["Funding cost", "Loans below break-even", "Of those, new cars",
         "Return, below (95% interval)", "Return, above"], rows)}
@@ -737,7 +762,8 @@ The share of underpriced loans moves a lot, so the
 The pattern is steadier: at every rate most of these loans are for new cars, and as a
 group they return less than zero. The evidence is weakest at
 {pct(lowest['cost_of_funds'])}, where only {count(lowest['loans'])} loans qualify and
-the interval includes zero."""
+the interval includes zero. The table also covers my other yearly cost: a point more
+for servicing has the same effect as a point more for funding."""
 
 
 def cutoff_section(r):
@@ -763,9 +789,14 @@ def stress_section(r):
     subprime = r.tables["stress_test"].set_index("credit_tier").loc["Subprime"]
     return f"""### Stress test
 
-I raised every loan's odds of default by
-{pct(config.STRESS_ODDS_MULTIPLIER - 1, 0)} (a recession) and cut auction
-proceeds by {pct(config.STRESS_PRICE_SHOCK, 0)} (a used-car price drop).
+I sized the stress case on two real shocks. Between the end of 2006 and early 2009,
+the share of US auto-loan balances at least 30 days late rose from 3.42% to 4.57%,
+which is 35% higher odds [11]. During 2022, wholesale used-car prices fell 14.9%, the
+largest yearly drop in the index's history up to then [12]. So I raised every loan's
+odds of default by {pct(config.STRESS_ODDS_MULTIPLIER - 1, 0)} and cut auction
+proceeds by {pct(config.STRESS_PRICE_SHOCK, 0)}, both at once. This assumes that
+defaults rise in step with late payments.
+
 Expected loss rises from {money(p['stress_base_el'])} to
 {money(p['stress_el'])} (+{pct(p['stress_increase'], 0)}). The subprime expected
 loss rate goes from {pct(subprime['base_el_rate'])} to

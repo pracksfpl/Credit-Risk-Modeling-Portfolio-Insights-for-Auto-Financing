@@ -95,6 +95,28 @@ def test_subprime_is_a_small_share_of_lending_and_a_large_share_of_loss(r):
             > 2 * p["subprime_share_of_originations"])
 
 
+def test_loss_level_compared_with_ally(r):
+    """Below the 2.16% Ally reported, and higher for used cars than for new ones."""
+    loss = r.portfolio["test_annual_loss"]
+    assert loss["New"] < loss["All"] < loss["Used"]
+    assert 0.0108 < loss["All"] < 0.0216
+    assert r.portfolio["test_used_share_of_dollars"] < 0.69
+
+
+def test_funding_rates_cover_the_published_ones(r):
+    """In 2024 US banks paid 2.61% for funding and consumer lenders 3.84%."""
+    assert 0.0261 < config.COST_OF_FUNDS < 0.0384
+    tried = r.tables["funding_sensitivity"]["cost_of_funds"]
+    assert tried.min() < 0.0261 and tried.max() > 0.0384
+
+
+def test_stress_case_matches_the_shocks_quoted():
+    """Auto delinquency went from 3.42% to 4.57%, used-car prices fell 14.9%."""
+    rise_in_odds = (0.0457 / (1 - 0.0457)) / (0.0342 / (1 - 0.0342))
+    assert config.STRESS_ODDS_MULTIPLIER == pytest.approx(rise_in_odds, abs=0.01)
+    assert config.STRESS_PRICE_SHOCK == pytest.approx(0.149, abs=0.005)
+
+
 def test_tier_returns(r):
     returns = r.tiers["annual_return"]
     assert returns["Subprime"] > 0.02
@@ -108,6 +130,18 @@ def test_underpriced_loans_lose_money(r):
     above, below = r.tables["pricing_test"].to_dict("records")
     assert above["avg_apr"] > above["avg_break_even_apr"]
     assert below["avg_apr"] < below["avg_break_even_apr"]
+
+
+def test_defaulting_loans_stop_paying_halfway(r):
+    """The break-even APR assumes this."""
+    share = r.portfolio["payments_before_default"] / config.PERFORMANCE_MONTHS
+    assert share == pytest.approx(0.5, abs=0.05)
+
+
+def test_2022_loans_had_lower_rates_and_more_underpricing(r):
+    years = r.tables["segment_vintage"].set_index("vintage")
+    assert years["avg_apr"].idxmin() == years["underpriced_share"].idxmax() == 2022
+    assert years["underpriced_share"].idxmin() == config.TEST_VINTAGE
 
 
 def test_realized_returns_follow_the_expected_ones(r):

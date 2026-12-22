@@ -54,14 +54,15 @@ DEPRECIATION = {
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis
 # ---------------------------------------------------------------------------
+# US banks paid 2.61% for funding in 2024 and consumer lenders 3.84% (FDIC).
 COST_OF_FUNDS = 0.035        # annual rate the lender pays for deposits and debt
 SERVICING_COST = 0.0075      # annual cost to service a loan, as % of balance
 ORIGINATION_COST = 350       # one-time cost to book a loan ($)
 REPO_COSTS = 900             # repossession + auction fees per default ($)
 
-# Stress scenario used in the portfolio analysis
-STRESS_ODDS_MULTIPLIER = 1.30    # default odds rise 30% (recession)
-STRESS_PRICE_SHOCK = 0.15        # auction proceeds fall 15% (used-car prices)
+# Stress scenario, sized on two real shocks (section 8 of the report has the sources)
+STRESS_ODDS_MULTIPLIER = 1.35    # rise in auto delinquency, end of 2006 to early 2009
+STRESS_PRICE_SHOCK = 0.15        # drop in wholesale used-car prices during 2022
 
 CREDIT_TIERS = ["Deep Subprime", "Subprime", "Near Prime", "Prime",
                 "Super Prime", "No Score"]

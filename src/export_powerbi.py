@@ -82,7 +82,7 @@ MEASURES = {
         f"IF ( [Loan Count] >= {MIN_LOANS}, [Default Rate] )", "0.0%"),
     f"Annual Return ({MIN_LOANS}+ loans)": (
         f"IF ( [Loan Count] >= {MIN_LOANS}, [Annual Return] )", "0.0%"),
-    # The model never saw the 2024 loans, so only they give it a fair test.
+    # 2024 is the only year outside the training period, so the model check uses it.
     f"Predicted Default Rate {config.TEST_VINTAGE}": (
         f"CALCULATE ( [Average PD], Loans[Vintage] = {config.TEST_VINTAGE} )", "0.0%"),
     f"Actual Default Rate {config.TEST_VINTAGE}": (
@@ -354,8 +354,8 @@ def report_pages():
         matrix((644, 94, 620, 300), "Default rate: credit tier x loan-to-value",
                "Credit Tier", "LTV Band", safe_default_rate, BLUES),
         column_chart((16, 402, 1248, 310),
-                     f"Model check on {config.TEST_VINTAGE} loans, which the model "
-                     "never saw", "Risk Band",
+                     f"Model check: predicted vs actual on the {config.TEST_VINTAGE} "
+                     "test loans", "Risk Band",
                      [f"Predicted Default Rate {config.TEST_VINTAGE}",
                       f"Actual Default Rate {config.TEST_VINTAGE}"]),
     ]

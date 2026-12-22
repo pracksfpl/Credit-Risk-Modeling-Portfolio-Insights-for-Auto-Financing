@@ -29,8 +29,9 @@ originated 2022-2024.
   +2.2% for all others.
 - Subprime and deep subprime are 9.4% of
   dollars lent but 32.8% of expected loss.
-- In a recession-style stress test, expected loss rises
-  48%.
+- In a stress test sized on 2006-09 delinquency and 2022 used-car prices, expected
+  loss rises
+  53%.
 - I repeated the analysis on 20 new random portfolios. The pricing results held
   in all of them, but a few smaller numbers here were partly luck (section 11).
 - With only what a lender knew in January 2024, the underpriced loans still returned
@@ -395,6 +396,12 @@ section 11 shows that the method does lean high.
 | Super Prime | 778 | 1.9% | 1.8% | $228K | $162K |
 | No Score | 42 | 6.4% | 9.5% | $34K | $42K |
 
+**Are losses this size realistic?** The 2024 loans lost 1.5% of their
+average balance a year (new cars 1.0%, used cars
+2.1%). Ally Financial, a large US auto lender, charged off 2.16% in
+2024 [9], with more used cars in its mix: 69% of its retail volume that year, against
+44% here.
+
 ### Where the risk and the profit are
 
 Return here is realized 24-month profit (interest collected minus funding at
@@ -480,7 +487,9 @@ margin: 50% of super prime new-car loans are below
 break-even, and 15% of prime ones.
 
 **How much depends on the funding cost?** The 3.5%
-rate is my assumption, so I repeated the 2024 test with others:
+rate is my assumption. In 2024 US banks as a whole paid 2.61% to fund their earning
+assets, and banks that focus on consumer loans paid 3.84% [10]. I repeated the 2024
+test with rates on both sides:
 
 | Funding cost | Loans below break-even | Of those, new cars | Return, below (95% interval) | Return, above |
 |---|---|---|---|---|
@@ -494,7 +503,8 @@ The share of underpriced loans moves a lot, so the
 The pattern is steadier: at every rate most of these loans are for new cars, and as a
 group they return less than zero. The evidence is weakest at
 2.5%, where only 177 loans qualify and
-the interval includes zero.
+the interval includes zero. The table also covers my other yearly cost: a point more
+for servicing has the same effect as a point more for funding.
 
 The 399 loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
@@ -546,13 +556,18 @@ have performed (reject inference).
 
 ### Stress test
 
-I raised every loan's odds of default by
-30% (a recession) and cut auction
-proceeds by 15% (a used-car price drop).
+I sized the stress case on two real shocks. Between the end of 2006 and early 2009,
+the share of US auto-loan balances at least 30 days late rose from 3.42% to 4.57%,
+which is 35% higher odds [11]. During 2022, wholesale used-car prices fell 14.9%, the
+largest yearly drop in the index's history up to then [12]. So I raised every loan's
+odds of default by 35% and cut auction
+proceeds by 15%, both at once. This assumes that
+defaults rise in step with late payments.
+
 Expected loss rises from $12.1M to
-$17.9M (+48%). The subprime expected
+$18.5M (+53%). The subprime expected
 loss rate goes from 7.3% to
-10.5%.
+10.8%.
 
 ![Figure 14. Expected loss rate by tier, base versus stress.](../outputs/figures/stress_test.png)
 
@@ -701,8 +716,8 @@ The pages cover all three years until a vintage is chosen, so the pricing page c
 4. **Act on early delinquency.** Call borrowers at the first late payment in
    months 1-6, before loans reach 60 days.
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
-   to absorb the $5.8M
-   (48%) that the stress case adds. Banks must reserve
+   to absorb the $6.4M
+   (53%) that the stress case adds. Banks must reserve
    for the whole loan term [8], so a real reserve would be higher than my 24-month
    figure.
 6. **Monitor the model.** It leans slightly high for 2024 because it learned from
@@ -742,3 +757,7 @@ All links accessed December 2026.
 6. Consumer Financial Protection Bureau, Regulation B (Equal Credit Opportunity Act), [12 CFR 1002.6(b)(2)](https://www.law.cornell.edu/cfr/text/12/1002.6).
 7. Uniform Guidelines on Employee Selection Procedures, [29 CFR 1607.4(D)](https://www.law.cornell.edu/cfr/text/29/1607.4).
 8. Office of the Comptroller of the Currency, Federal Reserve, FDIC and NCUA, "Interagency Policy Statement on Allowances for Credit Losses." [federalreserve.gov](https://www.federalreserve.gov/frrs/guidance/interagency-policy-statement-on-allowances-for-credit-losses.htm)
+9. Ally Financial, "Ally Financial Reports Fourth Quarter and Full-Year 2024 Financial Results," press release (Form 8-K, Exhibit 99.1), January 2025. [sec.gov](https://www.sec.gov/Archives/edgar/data/40729/000119312525009950/d891549dex991.htm)
+10. Federal Deposit Insurance Corporation, "Quarterly Banking Profile, Fourth Quarter 2024," Table III-A, cost of funding earning assets. [fdic.gov](https://www.fdic.gov/quarterly-banking-profile/quarterly-banking-profile-fourth-quarter-2024.pdf)
+11. Board of Governors of the Federal Reserve System, "A Note on Recent Dynamics of Consumer Delinquency Rates," FEDS Notes, November 24, 2025, data for Figure 1. [federalreserve.gov](https://www.federalreserve.gov/econres/notes/feds-notes/a-note-on-recent-dynamics-of-consumer-delinquency-rates-accessible-20251124.htm)
+12. Cox Automotive, "Wholesale Used-Vehicle Prices Increase in December" (Manheim Used Vehicle Value Index), January 9, 2023. [coxautoinc.com](https://www.coxautoinc.com/market-insights/december-2022-muvvi/)

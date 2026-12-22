@@ -52,10 +52,8 @@ def ks_statistic(y, p):
 def score_metrics(y, p):
     y = np.asarray(y)
     p = np.clip(np.asarray(p), 1e-6, 1 - 1e-6)
-    auc = roc_auc_score(y, p)
     return {
-        "auc": auc,
-        "gini": 2 * auc - 1,
+        "auc": roc_auc_score(y, p),
         "ks": ks_statistic(y, p),
         "pr_auc": average_precision_score(y, p),
         "brier": brier_score_loss(y, p),

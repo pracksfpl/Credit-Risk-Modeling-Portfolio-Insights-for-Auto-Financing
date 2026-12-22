@@ -178,7 +178,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Model check on 2024 loans, which the model never saw'"
+                  "Value": "'Model check: predicted vs actual on the 2024 test loans'"
                 }
               }
             }
