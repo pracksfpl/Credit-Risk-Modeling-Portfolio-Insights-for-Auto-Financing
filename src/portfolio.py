@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import roc_curve
+from sklearn.metrics import confusion_matrix, roc_curve
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -23,11 +23,13 @@ PTI_BINS = [0, 0.08, 0.12, 0.16, 1]
 PTI_LABELS = ["under 8%", "8-12%", "12-16%", "16%+"]
 LTV_BINS = [0, 0.80, 0.95, 1.10, 10]
 LTV_LABELS = ["under 80%", "80-95%", "95-110%", "110%+"]
+RISK_BINS = [0, 0.03, 0.07, 0.15, 0.30, 1]
+RISK_LABELS = ["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"]
 STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
 
 
 # ---------------------------------------------------------------------------
-# Loss and profit per loan
+# Loss, profit and break-even APR for each loan
 # ---------------------------------------------------------------------------
 def loss_on_default(recoveries, price_shock=0.0):
     """Dollars lost on each default after the auction and fees.
@@ -130,6 +132,28 @@ def break_even_apr(df, balance_factor):
     return config.COST_OF_FUNDS + config.SERVICING_COST + costs / balance
 
 
+def score_loans(df, payments, recoveries):
+    """Add expected loss, profit, break-even APR and risk band to every loan.
+
+    Also returns the loss model and the balance factor, which the report quotes.
+    """
+    loss_model = fit_loss_model(df, recoveries)
+    df["expected_loss"], df["lgd"], df["ead"] = expected_loss(df, df["pd"], loss_model)
+    df = df.merge(realized_economics(df, payments, recoveries),
+                  left_on="loan_id", right_index=True, validate="one_to_one")
+    # Training loans that never defaulted show how fast balances really pay down.
+    good = df[(df["vintage"] < config.TEST_VINTAGE) & (df[TARGET] == 0)]
+    balance_factor = (good["avg_balance_years"].sum()
+                      / scheduled_balance_years(good).sum())
+    df["break_even_apr"] = break_even_apr(df, balance_factor)
+    df["underpriced"] = df["lender_apr"] < df["break_even_apr"]
+    df["risk_band"] = pd.cut(df["pd"], RISK_BINS, labels=RISK_LABELS)
+    return df, loss_model, balance_factor
+
+
+# ---------------------------------------------------------------------------
+# Pricing
+# ---------------------------------------------------------------------------
 def pricing_table(df):
     """Realized results for loans priced above and below break-even."""
     rows = []
@@ -163,6 +187,30 @@ def pricing_by_group(df, by):
     }).reset_index()
 
 
+def funding_sensitivity(df, rates=(0.025, 0.035, 0.045, 0.055)):
+    """Redo the pricing check for other funding costs.
+
+    Funding is paid on every dollar of balance, so a higher rate raises the
+    break-even APR one for one and lowers profit by the same rate x balance.
+    """
+    rows = []
+    for rate in rates:
+        extra = rate - config.COST_OF_FUNDS
+        what_if = df.assign(profit=df["profit"] - extra * df["avg_balance_years"],
+                            break_even_apr=df["break_even_apr"] + extra)
+        what_if["underpriced"] = what_if["lender_apr"] < what_if["break_even_apr"]
+        above, below = (row for _, row in pricing_table(what_if).iterrows())
+        by_car = pricing_by_group(what_if, ["condition"]).set_index("condition")
+        rows.append({
+            "cost_of_funds": rate,
+            "underpriced_share": below["share_of_loans"],
+            "new_car_share": by_car.loc["New", "share_of_underpriced"],
+            "underpriced_return": below["annual_return"],
+            "priced_return": above["annual_return"],
+        })
+    return pd.DataFrame(rows)
+
+
 def example_pair(df):
     """Two prime new-car loans at the same rate, one low risk and one high.
 
@@ -189,8 +237,9 @@ def ks_threshold(y, p):
 # ---------------------------------------------------------------------------
 # Summaries
 # ---------------------------------------------------------------------------
-def segment_summary(df, column):
-    grouped = df.groupby(column, observed=True)
+def segment_summary(df, by):
+    """Loans, default rate, loss and return for each group in `by`."""
+    grouped = df.groupby(by, observed=True)
     table = grouped.agg(
         loans=("loan_id", "size"),
         originations=("loan_amount", "sum"),
@@ -208,8 +257,8 @@ def segment_summary(df, column):
     table["loss_rate"] = table["net_loss"] / table["originations"]
     # Annual profit per dollar of average balance outstanding.
     table["annual_return"] = table["profit"] / table["balance_years"]
-    table["share_of_originations"] = table["originations"] / table["originations"].sum()
-    table["share_of_expected_loss"] = table["expected_loss"] / table["expected_loss"].sum()
+    for column in ["originations", "expected_loss"]:
+        table[f"share_of_{column}"] = table[column] / table[column].sum()
     return table.drop(columns="balance_years")
 
 
@@ -235,7 +284,6 @@ def cutoff_curve(df, cutoffs):
             "approval_rate": len(approved) / len(df),
             "bad_rate": approved[TARGET].mean(),
             "profit": approved["profit"].sum(),
-            "profit_per_application": approved["profit"].sum() / len(df),
             "net_loss": approved["net_loss"].sum(),
             "annual_return": (approved["profit"].sum()
                               / approved["avg_balance_years"].sum()),
@@ -270,18 +318,15 @@ def roll_rates(payments):
     return matrix.reset_index()
 
 
-def heatmap_table(df, row_column, bins, labels, name):
-    banded = df.assign(band=pd.cut(df[row_column], bins, labels=labels))
+def save_heatmap(df, column, bins, labels, name):
+    """Default rate and number of loans by credit tier and band of `column`."""
     tiers = [t for t in config.CREDIT_TIERS if t != "No Score"]
-    grid = banded[banded["credit_tier"].isin(tiers)].pivot_table(
-        index="credit_tier", columns="band", values=TARGET,
-        aggfunc="mean", observed=False).reindex(tiers)
-    counts = banded[banded["credit_tier"].isin(tiers)].pivot_table(
-        index="credit_tier", columns="band", values=TARGET,
-        aggfunc="size", observed=False).reindex(tiers)
-    save_table(grid.reset_index(), f"heatmap_{name}")
-    save_table(counts.reset_index(), f"heatmap_{name}_counts")
-    return grid, counts
+    band = pd.cut(df[column], bins, labels=labels).rename("band")
+    grouped = df.groupby(["credit_tier", band], observed=False)[TARGET]
+    save_table(grouped.mean().unstack().reindex(tiers).reset_index(),
+               f"heatmap_{name}")
+    save_table(grouped.size().unstack().reindex(tiers).reset_index(),
+               f"heatmap_{name}_counts")
 
 
 def stress_test(df, recoveries):
@@ -298,109 +343,83 @@ def stress_test(df, recoveries):
     return table.drop(columns="loan_amount"), totals
 
 
-def main():
-    df = load_processed("model_dataset").merge(
-        load_processed("scores"), on="loan_id", validate="one_to_one")
-    payments = pd.read_csv(config.RAW_DIR / "payments.csv")
-    recoveries = pd.read_csv(config.RAW_DIR / "recoveries.csv")
-
-    loss_model = fit_loss_model(df, recoveries)
-    df["expected_loss"], df["lgd"], df["ead"] = expected_loss(
-        df, df["pd"], loss_model)
-    df = df.merge(realized_economics(df, payments, recoveries),
-                  left_on="loan_id", right_index=True, validate="one_to_one")
-    # Pricing: compare the rate the lender earns with the model's break-even APR.
-    # Training loans that never defaulted show how fast balances really pay down.
-    good = df[(df["vintage"] < config.TEST_VINTAGE) & (df[TARGET] == 0)]
-    balance_factor = (good["avg_balance_years"].sum()
-                      / scheduled_balance_years(good).sum())
-    df["break_even_apr"] = break_even_apr(df, balance_factor)
-    df["underpriced"] = df["lender_apr"] < df["break_even_apr"]
-
-    df["risk_band"] = pd.cut(
-        df["pd"], [0, 0.03, 0.07, 0.15, 0.30, 1],
-        labels=["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"])
-
-    tier_band = (df.groupby(["credit_tier", "risk_band"], observed=True)
-                 .agg(loans=("loan_id", "size"), default_rate=(TARGET, "mean"),
-                      avg_apr=("apr", "mean"), profit=("profit", "sum"),
-                      balance_years=("avg_balance_years", "sum"))
-                 .reset_index())
-    tier_band["annual_return"] = tier_band["profit"] / tier_band["balance_years"]
-    save_table(tier_band.drop(columns="balance_years"), "tier_by_risk_band")
-
+def save_segment_tables(df, payments):
+    """Default, loss and return tables that need no model decisions."""
     for column in ["credit_tier", "vehicle_class", "borrower_segment",
-                   "condition", "term_months", "vintage", "risk_band"]:
+                   "term_months", "vintage"]:
         table = segment_summary(df, column)
         if column == "credit_tier":
             table = (table.set_index(column).reindex(config.CREDIT_TIERS)
                      .dropna(how="all").reset_index())
         save_table(table, f"segment_{column}")
-
-    heatmap_table(df, "pti_ratio", PTI_BINS, PTI_LABELS, "pti")
-    heatmap_table(df, "ltv", LTV_BINS, LTV_LABELS, "ltv")
+    save_table(segment_summary(df, ["credit_tier", "risk_band"]), "tier_by_risk_band")
+    save_heatmap(df, "pti_ratio", PTI_BINS, PTI_LABELS, "pti")
+    save_heatmap(df, "ltv", LTV_BINS, LTV_LABELS, "ltv")
     save_table(vintage_curves(df), "vintage_curves")
     save_table(roll_rates(payments), "roll_rates")
-    save_table(df.groupby("vehicle_class")
-               .agg(lgd=("lgd", "mean"), default_rate=(TARGET, "mean"),
-                    defaults=(TARGET, "sum"))
-               .reset_index(), "lgd_by_class")
-    underwater = (df.groupby("vehicle_class")
-                  .agg(avg_months_underwater=("months_underwater", "mean"),
-                       share_high_ltv=("ltv", lambda s: (s > 1.0).mean()))
-                  .reset_index())
-    save_table(underwater, "underwater_by_class")
+    save_table(df.groupby("vehicle_class").agg(
+        lgd=("lgd", "mean"), default_rate=(TARGET, "mean"),
+        avg_months_underwater=("months_underwater", "mean")).reset_index(),
+        "lgd_by_class")
 
-    # Approval cutoff: pick on training vintages, then report on the test vintage.
-    cutoffs = np.round(np.arange(0.02, 0.805, 0.01), 2)
-    train = df[df["vintage"] < config.TEST_VINTAGE]
-    test = df[df["vintage"] == config.TEST_VINTAGE]
-    train_curve = cutoff_curve(train, cutoffs)
-    test_curve = cutoff_curve(test, cutoffs)
-    best = float(train_curve.loc[train_curve["profit"].idxmax(), "cutoff"])
-    save_table(train_curve, "cutoff_train")
-    save_table(test_curve, "cutoff_test")
-    at_best = test_curve.loc[(test_curve["cutoff"] - best).abs().idxmin()]
 
-    pricing = pricing_table(test)
-    save_table(pricing, "pricing_test")
+def analyze_pricing(df, test, balance_factor):
+    table = pricing_table(test)
+    save_table(table, "pricing_test")
     save_table(pricing_by_group(test, ["condition"]), "pricing_by_condition")
     save_table(pricing_by_group(test, ["credit_tier", "condition"]),
                "pricing_by_tier_condition")
+    save_table(funding_sensitivity(test), "funding_sensitivity")
     save_table(example_pair(test), "example_pair")
-
-    stress, stress_totals = stress_test(df, recoveries)
-    save_table(stress, "stress_test")
-
-    # Back-test of the expected-loss method on the unseen vintage.
-    save_table(backtest_by_tier(test), "backtest_by_tier")
-    predicted_loss = test["expected_loss"].sum()
-    actual_loss = test["net_loss"].sum()
-
-    flag_cutoff = ks_threshold(train[TARGET], train["pd"])
-    confusion_pred = test["pd"] >= flag_cutoff
-    true_pos = int((confusion_pred & (test[TARGET] == 1)).sum())
-    false_pos = int((confusion_pred & (test[TARGET] == 0)).sum())
-    false_neg = int((~confusion_pred & (test[TARGET] == 1)).sum())
-    true_neg = int((~confusion_pred & (test[TARGET] == 0)).sum())
-
-    above, below = pricing.iloc[0], pricing.iloc[1]
+    above, below = table.iloc[0], table.iloc[1]
     save_metrics("pricing", {
         "balance_factor": balance_factor,
         "underpriced_share": below["share_of_loans"],
-        "underpriced_loans": int(below["loans"]),
-        "underpriced_default_rate": below["default_rate"],
         "underpriced_return": below["annual_return"],
-        "underpriced_profit": below["profit"],
         "priced_return": above["annual_return"],
-        "priced_default_rate": above["default_rate"],
-        "priced_profit": above["profit"],
-        "underpriced_share_all": df["underpriced"].mean(),
         "promo_loans": int((df["apr"] == 0).sum()),
     })
+    print(f"  {below['share_of_loans']:.1%} of 2024 loans underpriced: they returned "
+          f"{below['annual_return']:+.1%} a year, the rest {above['annual_return']:+.1%}")
 
-    total = df["loan_amount"].sum()
-    risky = df["credit_tier"].isin(["Deep Subprime", "Subprime"])
+
+def analyze_cutoffs(train, test):
+    """Choose cutoffs on the training vintages, then apply them to the test one."""
+    cutoffs = np.round(np.arange(0.02, 0.805, 0.01), 2)
+    train_curve, test_curve = cutoff_curve(train, cutoffs), cutoff_curve(test, cutoffs)
+    save_table(train_curve, "cutoff_train")
+    save_table(test_curve, "cutoff_test")
+    best = float(train_curve.loc[train_curve["profit"].idxmax(), "cutoff"])
+    at_best = test_curve.set_index("cutoff").loc[best]
+
+    flag_cutoff = ks_threshold(train[TARGET], train["pd"])
+    flagged = test["pd"] >= flag_cutoff
+    true_neg, false_pos, false_neg, true_pos = confusion_matrix(
+        test[TARGET], flagged).ravel()
+    save_metrics("cutoff", {
+        "best_cutoff": best,
+        "test_approval_rate": at_best["approval_rate"],
+        "test_profit": at_best["profit"],
+        "test_profit_approve_all": test["profit"].sum(),
+        "flag_cutoff": flag_cutoff,
+        "flag_rate": flagged.mean(),
+        "true_positives": true_pos, "false_positives": false_pos,
+        "false_negatives": false_neg, "true_negatives": true_neg,
+        "recall": true_pos / (true_pos + false_neg),
+        "precision": true_pos / (true_pos + false_pos),
+    })
+    print(f"  best cutoff PD <= {best:.0%}, approval {at_best['approval_rate']:.1%}")
+
+
+def analyze_losses(df, test, recoveries, loss_model):
+    """Portfolio totals, the 2024 back-test and the stress test."""
+    save_table(backtest_by_tier(test), "backtest_by_tier")
+    stress, stress_totals = stress_test(df, recoveries)
+    save_table(stress, "stress_test")
+
+    lgd_model, payments_made = loss_model
+    total, expected = df["loan_amount"].sum(), df["expected_loss"].sum()
+    subprime = df[df["credit_tier"].isin(["Deep Subprime", "Subprime"])]
     save_metrics("portfolio", {
         "loans": len(df),
         "originations": total,
@@ -409,46 +428,42 @@ def main():
         "avg_credit_score": df["credit_score"].mean(),
         "avg_apr": df["apr"].mean(),
         "avg_loan": df["loan_amount"].mean(),
-        "expected_loss": df["expected_loss"].sum(),
-        "el_rate": df["expected_loss"].sum() / total,
+        "expected_loss": expected,
+        "el_rate": expected / total,
         "net_loss": df["net_loss"].sum(),
         "profit": df["profit"].sum(),
         "annual_return": df["profit"].sum() / df["avg_balance_years"].sum(),
         "avg_lgd": loss_given_default(recoveries).mean(),
-        "lgd_per_10pt_ltv": loss_model[0]["line"].coef_[-1] / 10,
-        "payments_before_default": loss_model[1],
-        "subprime_share_of_originations": df.loc[risky, "loan_amount"].sum() / total,
-        "subprime_share_of_expected_loss": (df.loc[risky, "expected_loss"].sum()
-                                            / df["expected_loss"].sum()),
-        "test_predicted_loss": predicted_loss,
-        "test_actual_loss": actual_loss,
-        "test_defaults": int(test[TARGET].sum()),
+        "lgd_per_10pt_ltv": lgd_model["line"].coef_[-1] / 10,
+        "payments_before_default": payments_made,
+        "subprime_share_of_originations": subprime["loan_amount"].sum() / total,
+        "subprime_share_of_expected_loss": subprime["expected_loss"].sum() / expected,
+        "test_predicted_loss": test["expected_loss"].sum(),
+        "test_actual_loss": test["net_loss"].sum(),
         "stress_base_el": stress_totals["base_el"],
         "stress_el": stress_totals["stressed_el"],
         "stress_increase": stress_totals["stressed_el"] / stress_totals["base_el"] - 1,
     })
-    save_metrics("cutoff", {
-        "best_cutoff": best,
-        "test_approval_rate": at_best["approval_rate"],
-        "test_bad_rate": at_best["bad_rate"],
-        "test_base_bad_rate": test[TARGET].mean(),
-        "test_profit": at_best["profit"],
-        "test_profit_approve_all": test["profit"].sum(),
-        "flag_cutoff": flag_cutoff,
-        "flag_rate": confusion_pred.mean(),
-        "true_positives": true_pos, "false_positives": false_pos,
-        "false_negatives": false_neg, "true_negatives": true_neg,
-        "recall": true_pos / max(true_pos + false_neg, 1),
-        "precision": true_pos / max(true_pos + false_pos, 1),
-    })
+    print(f"  expected loss ${expected:,.0f} ({expected / total:.2%} of originations)")
+    print(f"  2024 back-test: predicted ${test['expected_loss'].sum():,.0f}, "
+          f"actual ${test['net_loss'].sum():,.0f}")
 
+
+def main():
+    df = load_processed("model_dataset").merge(
+        load_processed("scores"), on="loan_id", validate="one_to_one")
+    payments = pd.read_csv(config.RAW_DIR / "payments.csv")
+    recoveries = pd.read_csv(config.RAW_DIR / "recoveries.csv")
+
+    df, loss_model, balance_factor = score_loans(df, payments, recoveries)
+    train = df[df["vintage"] < config.TEST_VINTAGE]
+    test = df[df["vintage"] == config.TEST_VINTAGE]
+
+    save_segment_tables(df, payments)
+    analyze_losses(df, test, recoveries, loss_model)
+    analyze_pricing(df, test, balance_factor)
+    analyze_cutoffs(train, test)
     df.to_csv(config.PROCESSED_DIR / "loan_portfolio.csv", index=False)
-    print(f"  expected loss ${df['expected_loss'].sum():,.0f} "
-          f"({df['expected_loss'].sum() / total:.2%} of originations)")
-    print(f"  test vintage: predicted loss ${predicted_loss:,.0f}, "
-          f"actual ${actual_loss:,.0f}")
-    print(f"  best cutoff PD <= {best:.0%}, approval {at_best['approval_rate']:.1%}")
-    print(pricing.to_string(index=False))
 
 
 if __name__ == "__main__":

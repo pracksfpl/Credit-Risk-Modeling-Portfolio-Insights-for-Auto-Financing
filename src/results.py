@@ -12,13 +12,13 @@ from src import config
 from src.utils import load_metrics, load_table
 
 TABLES = [
-    "cv_results", "test_metrics", "deciles", "odds_ratios", "vif",
+    "cv_results", "deciles", "odds_ratios", "vif",
     "importance_logistic", "importance_forest", "importance_early",
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
-    "segment_vintage", "segment_condition", "heatmap_pti", "heatmap_pti_counts",
+    "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
-    "underwater_by_class", "linearity_check", "backtest_by_tier", "pricing_test",
-    "pricing_by_condition", "pricing_by_tier_condition", "example_pair",
+    "linearity_check", "backtest_by_tier", "pricing_test", "pricing_by_condition",
+    "pricing_by_tier_condition", "funding_sensitivity", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
     "benchmarks", "fair_lending_age",
 ]

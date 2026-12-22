@@ -11,8 +11,25 @@ from src.markdown_pdf import markdown_to_pdf
 from src.results import (bands_for_tier, benchmark_rows, count, gap_is_meaningful,
                          join_words, leading_vintage, load_results, money, pct,
                          signed_pct, underpriced_grid)
+from src.train import model_grid
 
-FIG = "../outputs/figures"
+# Captions in the order the figures appear; figure() adds the numbers.
+CAPTIONS = {
+    "default_by_tier": "Default rate rises steeply as credit tier falls.",
+    "risk_heatmaps": "Affordability and collateral matter within each tier.",
+    "segment_defaults": "Default rate by borrower segment and vehicle class.",
+    "negative_equity": "The same loan is underwater far longer if the car "
+                       "loses value fast.",
+    "vintage_curves": "Cumulative default by months on book.",
+    "roc_pr_curves": "ROC and precision-recall curves on the test vintage.",
+    "calibration": "Predicted versus actual default rate by decile.",
+    "deciles": "Default rate by decile and cumulative capture.",
+    "feature_importance": "Permutation importance, top ten features.",
+    "loss_concentration": "Share of dollars lent versus share of expected loss.",
+    "return_by_tier_band": "Risk-adjusted return by credit tier and model risk band.",
+    "cutoff_tradeoff": "Approval rate, default rate and profit by maximum PD approved.",
+    "stress_test": "Expected loss rate by tier, base versus stress.",
+}
 
 # Cited in the text as [1], [2], ... in this order.
 REFERENCES = [
@@ -48,8 +65,9 @@ def table(header, rows):
     return "\n".join(lines)
 
 
-def figure(name, caption):
-    return f"![{caption}]({FIG}/{name}.png)"
+def figure(name):
+    number = list(CAPTIONS).index(name) + 1
+    return f"![Figure {number}. {CAPTIONS[name]}](../outputs/figures/{name}.png)"
 
 
 def summary_section(r):
@@ -73,7 +91,8 @@ originated 2022-2024.
   **{pct(r.test['top_two_decile_capture'], 0)}** of all defaults.
 - The strongest predictors are {drivers}.
 - **{pct(pr['underpriced_share'], 0)}** of 2024 loans carried an APR below the
-  model's break-even rate. They returned {signed_pct(pr['underpriced_return'])} a
+  model's break-even rate, assuming the lender funds itself at
+  {pct(config.COST_OF_FUNDS)}. They returned {signed_pct(pr['underpriced_return'])} a
   year, against {signed_pct(pr['priced_return'])} for the rest.
   {pct(new['share_of_underpriced'], 0)} of the underpriced loans were for new cars.
 - Subprime and deep subprime are {pct(p['subprime_share_of_originations'])} of
@@ -210,15 +229,15 @@ The final models use {len(NUMERIC_FEATURES)} numeric and
 
 def exploration_section(r):
     pti, ltv = r.heat_pti, r.heat_ltv
-    under = r.tables["underwater_by_class"].set_index("vehicle_class")
-    worst = under["avg_months_underwater"].idxmax()
-    best = under["avg_months_underwater"].idxmin()
     vintage = r.tables["segment_vintage"].set_index("vintage")["default_rate"]
     classes = r.tables["lgd_by_class"].set_index("vehicle_class")
+    underwater = classes["avg_months_underwater"]
+    worst, best = underwater.idxmax(), underwater.idxmin()
+    terms = r.tables["segment_term_months"].set_index("term_months")
     worst_vintage, since = leading_vintage(r)
     return f"""## 4. Exploring the data
 
-{figure("default_by_tier", "Figure 1. Default rate rises steeply as credit tier falls.")}
+{figure("default_by_tier")}
 
 Credit tier separates risk well, but there is a lot of variation inside each
 tier. Among prime borrowers, the default rate is
@@ -228,9 +247,9 @@ a loan-to-value of 110% or more goes with a
 {pct(ltv.loc['Subprime', '110%+'])} default rate, compared with
 {pct(ltv.loc['Subprime', '95-110%'])} at 95-110%.
 
-{figure("risk_heatmaps", "Figure 2. Affordability and collateral matter within each tier.")}
+{figure("risk_heatmaps")}
 
-{figure("segment_defaults", "Figure 3. Default rate by borrower segment and vehicle class.")}
+{figure("segment_defaults")}
 
 Borrower segment matters more than vehicle class. Default rates by class only
 run from {pct(classes['default_rate'].min())} to
@@ -239,10 +258,17 @@ lost when a loan does default (section 8).
 
 **Negative equity.** A car loses value faster than an ordinary loan pays down.
 On average, {worst.lower()} loans are projected to be underwater for
-{under.loc[worst, 'avg_months_underwater']:.0f} months, against
-{under.loc[best, 'avg_months_underwater']:.0f} months for {best.lower()} loans.
+{underwater[worst]:.0f} months, against {underwater[best]:.0f} months for
+{best.lower()} loans.
 
-{figure("negative_equity", "Figure 4. The same loan is underwater far longer on a fast-depreciating car.")}
+{figure("negative_equity")}
+
+**Loan length.** Longer loans default more often:
+{pct(terms.loc[84, 'default_rate'])} of 84-month loans against
+{pct(terms.loc[36, 'default_rate'])} of 36-month loans, and the effect remains with
+credit score and the other features held fixed (section 7). They also build equity
+more slowly, so expected loss (section 8) rises from
+{pct(terms.loc[36, 'el_rate'])} to {pct(terms.loc[84, 'el_rate'])} of dollars lent.
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
@@ -250,7 +276,7 @@ The {worst_vintage} loans have been the worst since month {since}. In the
 simulation, those buyers paid inflated used-car prices and lost equity as prices
 came back down.
 
-{figure("vintage_curves", "Figure 5. Cumulative default by months on book.")}
+{figure("vintage_curves")}
 """
 
 
@@ -262,8 +288,12 @@ def method_section(r):
                   for tier, row in check.iterrows()]
     top = check.loc["Super Prime"]
     rows = [[row.stage.replace("early", "early warning"), row.model,
+             row.best_settings.replace("min_samples_leaf", "leaf")
+             .replace("max_features", "features"),
              f"{row.cv_auc:.3f}", f"{row.cv_log_loss:.4f}"]
             for row in cv.itertuples()]
+    alphas = model_grid()["logistic"][2]["model__alpha"]
+    leaves = model_grid()["forest"][2]["model__min_samples_leaf"]
     return f"""## 5. Modeling approach
 
 **Out-of-time split.** I trained on 2022-2023 originations
@@ -282,7 +312,10 @@ features.
 random forest (to pick up non-linear effects and interactions), each tuned with
 5-fold cross-validation on log loss. Log loss rewards accurate probabilities,
 which matters because the probabilities feed the dollar calculations later. I
-did not rebalance the classes for the same reason.
+did not rebalance the classes for the same reason. The logistic regression was
+tuned on the strength of its penalty (`alpha`, {min(alphas)} to {max(alphas):,}),
+and the forest on its smallest leaf ({min(leaves)} to {max(leaves)} loans) and the
+share of features each split can use.
 
 **Why curved terms.** A plain logistic regression assumes every feature has a
 straight-line effect on the log-odds of default. On held-out training folds it
@@ -297,7 +330,7 @@ smooth curve (a spline). That moved the super prime prediction to
 
 **Cross-validation results**
 
-{table(["Stage", "Model", "CV AUC", "CV log loss"], rows)}
+{table(["Stage", "Model", "Best settings", "CV AUC", "CV log loss"], rows)}
 
 The champion ({r.champion_name.lower()}) was chosen on cross-validation log
 loss, not on its 2024 results.
@@ -337,7 +370,7 @@ def results_section(r):
 {versus_other} Compared with the credit score alone, the champion's AUC is
 higher by {low:.3f} to {high:.3f} (95% bootstrap interval).
 
-{figure("roc_pr_curves", "Figure 6. ROC and precision-recall curves on the test vintage.")}
+{figure("roc_pr_curves")}
 
 Precision looks low because only {pct(c['actual_rate'])} of loans default:
 even a good model flags many borrowers who end up paying.
@@ -350,14 +383,14 @@ be recalibrated as new data arrives.
 The score distribution itself barely moved (population stability index
 {test['psi']:.3f}; under 0.10 is considered stable).
 
-{figure("calibration", "Figure 7. Predicted versus actual default rate by decile.")}
+{figure("calibration")}
 
 **Ranking power.** The riskiest 10% of loans default at
 {pct(test['top_decile_rate'])} and contain
 {pct(test['top_decile_capture'], 0)} of all defaults. The safest half default at
 {pct(test['bottom_half_rate'])}.
 
-{figure("deciles", "Figure 8. Default rate by decile and cumulative capture.")}
+{figure("deciles")}
 
 **As a review flag.** Suppose loans with a predicted probability of at least
 {pct(cut['flag_cutoff'])} (the KS-optimal point on training data) go to manual
@@ -385,7 +418,7 @@ def predictor_section(r):
 Permutation importance measures how much test AUC drops when one feature is
 shuffled. Both models rank {join_words(shared)} in their top five.
 
-{figure("feature_importance", "Figure 9. Permutation importance, top ten features.")}
+{figure("feature_importance")}
 
 For direction and size I refit a plain straight-line logistic regression with
 statsmodels, so each effect is a single number. Numeric features are
@@ -430,8 +463,8 @@ def example_table(r):
         ["APR minus break-even", signed_pct(low["apr"] - low["break_even_apr"]),
          signed_pct(gap)],
     ]
-    return f"""**Example.** Two prime borrowers financed new cars at the same rate, but the
-model sees very different risk:
+    return f"""**Example.** Two prime borrowers financed new cars at the same rate,
+but the model sees very different risk:
 
 {table(["", "Loan A", "Loan B"], rows)}
 
@@ -448,9 +481,8 @@ def example_outcome(low, high):
     return f"{join_words(defaulted)} did default within 24 months."
 
 
-def portfolio_section(r):
-    p, pr, cut = r.portfolio, r.pricing, r.cutoff
-    tiers = r.tiers
+def loss_section(r):
+    p = r.portfolio
     classes = r.tables["lgd_by_class"].sort_values("lgd", ascending=False)
     lgd_rows = [[row.vehicle_class, pct(row.lgd), pct(row.default_rate)]
                 for row in classes.itertuples()]
@@ -458,27 +490,7 @@ def portfolio_section(r):
                  pct(row.actual_default), money(row.predicted_loss),
                  money(row.actual_loss)]
                 for row in r.tables["backtest_by_tier"].itertuples()]
-    subprime, super_prime = tiers.loc["Subprime"], tiers.loc["Super Prime"]
     error = p["test_predicted_loss"] / p["test_actual_loss"] - 1
-    over = "over" if error > 0 else "under"
-    pricing_rows = [[row.group, count(row.loans), pct(row.avg_apr),
-                     pct(row.default_rate), signed_pct(row.annual_return),
-                     money(row.profit)]
-                    for row in r.tables["pricing_test"].itertuples()]
-    tier_rows = [[name, count(row.loans), pct(row.default_rate),
-                  pct(row.avg_apr), pct(row.el_rate, 2),
-                  signed_pct(row.annual_return)]
-                 for name, row in tiers.iterrows()]
-    prime = bands_for_tier(r, "Prime")
-    first, last = prime.iloc[0], prime.iloc[-1]
-    cars = r.tables["pricing_by_condition"].set_index("condition")
-    new, used = cars.loc["New"], cars.loc["Used"]
-    fair, under = (row for _, row in r.tables["pricing_test"].iterrows())
-    grid_rows = [[tier, pct(row["New"]), pct(row["Used"])]
-                 for tier, row in underpriced_grid(r).iterrows()]
-    stress = r.tables["stress_test"].set_index("credit_tier")
-    extra = cut["test_profit"] - cut["test_profit_approve_all"]
-    change = "adds" if extra >= 0 else "costs"
     return f"""## 8. Portfolio insights
 
 ### Expected loss
@@ -500,21 +512,30 @@ Across the portfolio expected loss is {money(p['expected_loss'])}
 ({pct(p['el_rate'], 2)} of dollars lent). As a back-test, the method predicted
 {money(p['test_predicted_loss'])} of losses for the 2024 vintage and
 {money(p['test_actual_loss'])} actually occurred
-({pct(abs(error), 0)} {over}):
+({pct(abs(error), 0)} {"over" if error > 0 else "under"}):
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
+"""
 
-### Where the risk and the profit are
+
+def return_section(r):
+    rows = [[name, count(row.loans), pct(row.default_rate), pct(row.avg_apr),
+             pct(row.el_rate, 2), signed_pct(row.annual_return)]
+            for name, row in r.tiers.iterrows()]
+    subprime, super_prime = r.tiers.loc["Subprime"], r.tiers.loc["Super Prime"]
+    prime = bands_for_tier(r, "Prime")
+    first, last = prime.iloc[0], prime.iloc[-1]
+    return f"""### Where the risk and the profit are
 
 Return here is realized 24-month profit (interest earned minus funding at
 {pct(config.COST_OF_FUNDS)}, servicing, fees and losses) per year of average
 balance.
 
 {table(["Credit tier", "Loans", "Default rate", "Avg APR", "EL rate",
-        "Annual return"], tier_rows)}
+        "Annual return"], rows)}
 
-{figure("loss_concentration", "Figure 10. Share of dollars lent versus share of expected loss.")}
+{figure("loss_concentration")}
 
 Subprime loans earn {signed_pct(subprime['annual_return'])} a year here because
 APRs averaging {pct(subprime['avg_apr'])} more than cover their losses. Super
@@ -526,9 +547,26 @@ returned {signed_pct(first['annual_return'])} a year, while band
 {last['risk_band']} returned {signed_pct(last['annual_return'])}, although both
 were priced as "prime".
 
-{figure("return_by_tier_band", "Figure 11. Risk-adjusted return by credit tier and model risk band.")}
+{figure("return_by_tier_band")}
+"""
 
-### Is each loan priced for its risk?
+
+def pricing_section(r):
+    pr = r.pricing
+    groups = r.tables["pricing_test"]
+    above, below = (row for _, row in groups.iterrows())
+    rows = [[row.group, count(row.loans), pct(row.avg_apr), pct(row.default_rate),
+             signed_pct(row.annual_return), money(row.profit)]
+            for row in groups.itertuples()]
+    cars = r.tables["pricing_by_condition"].set_index("condition")
+    new, used = cars.loc["New"], cars.loc["Used"]
+    tier_rows = [[tier, pct(row["New"]), pct(row["Used"])]
+                 for tier, row in underpriced_grid(r).iterrows()]
+    funding = [[pct(row.cost_of_funds), pct(row.underpriced_share),
+                pct(row.new_car_share, 0), signed_pct(row.underpriced_return),
+                signed_pct(row.priced_return)]
+               for row in r.tables["funding_sensitivity"].itertuples()]
+    return f"""### Is each loan priced for its risk?
 
 For every loan I solved for the APR at which expected profit is zero:
 
@@ -536,16 +574,17 @@ For every loan I solved for the APR at which expected profit is zero:
 break-even APR = funding + servicing + (expected loss + origination cost) / balance
 ```
 
-The balance is measured in dollar-years ($1 owed for one year) and allows for
-early payoffs and for defaults that stop paying partway through.
+The balance is measured in dollar-years ($1 owed for one year). It allows for
+defaults that stop paying partway through and for early payoffs, which cut the
+average balance by {pct(1 - pr['balance_factor'], 0)}.
 
 On the 2024 vintage, which played no part in building the model:
 
 {table(["Group", "Loans", "Avg APR", "Default rate", "Annual return",
-        "24-month profit"], pricing_rows)}
+        "24-month profit"], rows)}
 
 The two groups default at about the same rate. The second one simply charges
-{(fair['avg_apr'] - under['avg_apr']) * 100:.1f} points less.
+{(above['avg_apr'] - below['avg_apr']) * 100:.1f} points less.
 
 **New cars are where the problem is.** They are
 {pct(new['loans'] / (new['loans'] + used['loans']), 0)} of the 2024 loans but
@@ -555,38 +594,59 @@ competitive that a little extra risk wipes out the margin: new-car loans returne
 {signed_pct(used['annual_return'])} for used cars. Share of loans priced below
 break-even:
 
-{table(["Credit tier", "New cars", "Used cars"], grid_rows)}
+{table(["Credit tier", "New cars", "Used cars"], tier_rows)}
 
 {example_table(r)}
+
+**How much depends on the funding cost?** The {pct(config.COST_OF_FUNDS)} rate is my
+assumption, so I repeated the test with others:
+
+{table(["Funding cost", "Loans below break-even", "Of those, new cars",
+        "Return, below", "Return, above"], funding)}
+
+The share of underpriced loans moves a lot, so the
+{pct(pr['underpriced_share'], 0)} should never be quoted without its assumption. The
+pattern does not change: at every rate, loans below break-even lose money and most
+of them are new-car loans.
 
 The {count(pr['promo_loans'])} loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
 just for being a promotion.
+"""
 
-### Should the lender simply decline risky loans?
 
-{figure("cutoff_tradeoff", "Figure 12. Approval rate, default rate and profit by maximum PD approved.")}
+def cutoff_section(r):
+    cut = r.cutoff
+    extra = cut["test_profit"] - cut["test_profit_approve_all"]
+    return f"""### Should the lender simply decline risky loans?
+
+{figure("cutoff_tradeoff")}
 
 I picked the profit-maximizing cutoff on 2022-2023 loans (approve if PD is at
 most {pct(cut['best_cutoff'], 0)}) and applied it to 2024. It approves
-{pct(cut['test_approval_rate'])} of loans and {change} only
-{money(abs(extra))} of profit compared with approving all of them. Profit is
-almost flat at high cutoffs, so a blunt decline rule is not the main lever:
-**pricing is**. One caveat: every loan in this data was approved by the
-original lender, so I cannot say how declined applicants would have performed
-(reject inference).
+{pct(cut['test_approval_rate'])} of loans and
+{"adds" if extra >= 0 else "costs"} only {money(abs(extra))} of profit compared with
+approving all of them. Profit is almost flat at high cutoffs, so a blunt decline
+rule is not the main lever: **pricing is**. One caveat: every loan in this data was
+approved by the original lender, so I cannot say how declined applicants would
+have performed (reject inference).
+"""
 
-### Stress test
+
+def stress_section(r):
+    p = r.portfolio
+    subprime = r.tables["stress_test"].set_index("credit_tier").loc["Subprime"]
+    return f"""### Stress test
 
 I raised every loan's odds of default by
 {pct(config.STRESS_ODDS_MULTIPLIER - 1, 0)} (a recession) and cut auction
 proceeds by {pct(config.STRESS_PRICE_SHOCK, 0)} (a used-car price drop).
 Expected loss rises from {money(p['stress_base_el'])} to
 {money(p['stress_el'])} (+{pct(p['stress_increase'], 0)}). The subprime expected
-loss rate goes from {pct(stress.loc['Subprime', 'base_el_rate'])} to
-{pct(stress.loc['Subprime', 'stressed_el_rate'])}.
+loss rate goes from {pct(subprime['base_el_rate'])} to
+{pct(subprime['stressed_el_rate'])}.
 
-{figure("stress_test", "Figure 13. Expected loss rate by tier, base versus stress.")}
+{figure("stress_test")}
 """
 
 
@@ -651,10 +711,10 @@ def early_section(r):
     return f"""## 10. Early-warning model
 
 After a loan is on the books, payment behavior adds information. This second
-model adds three features from months 1-6 (number of late months, worst
-delinquency and share of payments made) and predicts default in months 7-24.
-It only uses loans still open after month 6, so no outcome leaks into the
-features.
+model (a {r.training['early_champion_name'].lower()}, tuned the same way) adds
+three features from months 1-6 (number of late months, worst delinquency and share
+of payments made) and predicts default in months 7-24. It only uses loans still
+open after month 6, so no outcome leaks into the features.
 
 On the {count(e['loans'])} still-open 2024 loans, AUC improves from
 {e['origination']['auc']:.3f} with the origination score to
@@ -696,8 +756,9 @@ vehicle class filters:
    even for prime borrowers.
 4. **Act on early delinquency.** Call borrowers at the first late payment in
    months 1-6, before loans reach 60 days.
-5. **Plan for stress.** Hold loss reserves that can absorb a
-   {pct(p['stress_increase'], 0)} rise in expected loss.
+5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
+   to absorb the {money(p['stress_el'] - p['stress_base_el'])}
+   ({pct(p['stress_increase'], 0)}) that the stress case adds.
 6. **Monitor the model.** Track the population stability index and calibration
    for each new vintage and refit yearly.
 
@@ -710,8 +771,9 @@ vehicle class filters:
 - The train/test split is by origination year. In real time, the 24-month results
   of late-2023 loans would not be known until late 2025, so a lender could not
   have used them to score 2024 applications.
-- Funding cost is one flat rate, although market rates rose sharply in 2022-2023,
-  and no macroeconomic variables (unemployment, rates) are in the model.
+- Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
+  Section 8 shows how much the pricing results depend on it.
+- No macroeconomic variables (unemployment, interest rates) are in the model.
 - Returns leave out the extra capital and collection staff that risky loans need,
   so subprime looks better here than it would on a lender's books.
 - The fair-lending check covers age only. A real lender must also consider race,
@@ -721,6 +783,7 @@ vehicle class filters:
   default.
 
 <!-- pagebreak -->
+
 ## References
 
 All links accessed December 2026.
@@ -740,18 +803,18 @@ python run_pipeline.py
 
 
 def build_markdown(r):
-    title = ["# Credit Risk Modeling and Portfolio Insights for Auto Financing", "",
-             "*Predicting 24-month default on a simulated auto-loan portfolio*", ""]
+    title = ("# Credit Risk Modeling and Portfolio Insights for Auto Financing\n\n"
+             "*Predicting 24-month default on a simulated auto-loan portfolio*")
     if r.author:
-        title += [f"**{r.author}**", ""]
+        title += f"\n\n**{r.author}**"
     sections = [
-        "\n".join(title), summary_section(r), "<!-- pagebreak -->",
+        title, summary_section(r), "<!-- pagebreak -->",
         data_section(r), feature_section(r), exploration_section(r),
         method_section(r), results_section(r), predictor_section(r),
-        portfolio_section(r), fairness_section(r), early_section(r),
-        closing_section(r),
+        loss_section(r), return_section(r), pricing_section(r), cutoff_section(r),
+        stress_section(r), fairness_section(r), early_section(r), closing_section(r),
     ]
-    return "\n".join(sections)
+    return "\n\n".join(section.strip() for section in sections) + "\n"
 
 
 def main():

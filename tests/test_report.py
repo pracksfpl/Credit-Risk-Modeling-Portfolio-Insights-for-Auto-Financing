@@ -1,9 +1,11 @@
 """The report must quote the numbers the pipeline actually produced."""
 
+import re
+
 import pytest
 
 from src import config
-from src.report import build_markdown
+from src.report import CAPTIONS, build_markdown
 from src.results import load_results, money, pct
 
 REPORT = config.REPORT_DIR / "technical_report.md"
@@ -21,6 +23,12 @@ def test_headline_numbers_are_in_the_report():
     for value in (f"{r.champion['auc']:.3f}", money(r.portfolio["expected_loss"]),
                   pct(r.pricing["underpriced_share"], 0)):
         assert value in text
+
+
+def test_figures_are_numbered_in_reading_order():
+    text = REPORT.read_text(encoding="utf-8")
+    numbers = [int(n) for n in re.findall(r"^!\[Figure (\d+)\.", text, re.MULTILINE)]
+    assert numbers == list(range(1, len(CAPTIONS) + 1))
 
 
 def test_report_figures_exist():

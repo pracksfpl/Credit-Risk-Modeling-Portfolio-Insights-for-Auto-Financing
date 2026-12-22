@@ -190,7 +190,6 @@ def evaluate_origination(df, champion):
         row = {"model": name, **score_metrics(y, p)}
         row["auc_ci_low"], row["auc_ci_high"] = intervals[name]
         rows.append(row)
-    save_table(pd.DataFrame(rows), "test_metrics")
     pd.DataFrame({"loan_id": test["loan_id"],
                   "default": y,
                   **predictions}).to_csv(
@@ -213,7 +212,6 @@ def evaluate_origination(df, champion):
                    for r in rows},
         "champion_vs": {name: list(ci) for name, ci in gaps.items()},
         "psi": population_stability(train["pd"], test["pd"]),
-        "max_vif": vifs["vif"].max(),
         "top_decile_capture": deciles["cum_defaults_captured"].iloc[0],
         "top_two_decile_capture": deciles["cum_defaults_captured"].iloc[1],
         "top_three_decile_capture": deciles["cum_defaults_captured"].iloc[2],

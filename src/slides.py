@@ -258,7 +258,8 @@ def summary_slide(deck, r):
     add_stat(slide, (8.88, 1.9, 3.85, 3.3),
              signed_pct(r.pricing["underpriced_return"]),
              f"annual return on the {pct(r.pricing['underpriced_share'], 0)} of "
-             "loans priced below the model's break-even APR", color=ORANGE)
+             "loans priced below the model's break-even APR "
+             f"({pct(config.COST_OF_FUNDS)} funding cost)", color=ORANGE)
     add_text(slide, (0.6, 5.6, 12.1, 1.0), [
         "Recommendation: check every APR against the model's break-even APR, "
         "starting with new cars; cap loan-to-value for weak credit; and act on the "
@@ -523,8 +524,11 @@ def pricing_slide(deck, r):
         f"used cars {signed_pct(cars.loc['Used', 'annual_return'])}",
         "Fix: reprice or ask for more money down",
     ], size=17)
-    add_footnote(slide, "0% promotions count at the rate the lender earns after the "
-                        "carmaker's subsidy.")
+    funding = r.tables["funding_sensitivity"].iloc[2]
+    add_footnote(slide, f"Assumes a {pct(config.COST_OF_FUNDS)} funding cost; at "
+                        f"{pct(funding['cost_of_funds'])}, "
+                        f"{pct(funding['underpriced_share'], 0)} of loans fall below "
+                        "break-even. 0% promotions count at the subsidized rate.")
 
 
 def stress_slide(deck, r):
@@ -616,7 +620,7 @@ def recommendation_slide(deck, r):
              f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
             ["Call borrowers at the first late payment",
              f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}"],
-            ["Hold reserves for a downturn",
+            ["Hold capital for a downturn",
              f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
              "expected loss"],
             ["Recalibrate the model every year",

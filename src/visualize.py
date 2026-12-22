@@ -323,7 +323,8 @@ def cutoff_tradeoff():
     curve = load_table("cutoff_test")
     chosen = load_metrics()["cutoff"]["best_cutoff"]
     fig, axes = plt.subplots(1, 3, figsize=(10, 3.3))
-    panels = [("approval_rate", "Approval rate"), ("bad_rate", "Default rate of approved"),
+    panels = [("approval_rate", "Approval rate"),
+              ("bad_rate", "Default rate of approved"),
               ("profit", "24-month profit")]
     for ax, (column, title) in zip(axes, panels):
         ax.plot(curve["cutoff"], curve[column], color=BLUE, linewidth=2)

@@ -1,3 +1,0 @@
-condition,loans,originations,default_rate,avg_pd,avg_apr,avg_ltv,avg_pti,expected_loss,net_loss,profit,el_rate,loss_rate,annual_return,share_of_originations,share_of_expected_loss
-New,6397,2.65411e+08,0.0454901,0.0459849,0.0629204,0.985776,0.10743,4.83822e+06,4.61842e+06,2.59645e+06,0.0182292,0.017401,0.00643859,0.544929,0.40071
-Used,8603,2.21645e+08,0.0835755,0.0845699,0.115497,1.02013,0.104394,7.2359e+06,7.24799e+06,1.28387e+07,0.0326463,0.0327009,0.03815,0.455071,0.59929

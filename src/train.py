@@ -112,8 +112,8 @@ def cv_summary(searches, stage):
             "cv_auc": search.cv_results_["mean_test_auc"][best],
             "cv_auc_std": search.cv_results_["std_test_auc"][best],
             "cv_log_loss": -search.cv_results_["mean_test_log_loss"][best],
-            "best_params": str({k.replace("model__", ""): v
-                                for k, v in search.best_params_.items()}),
+            "best_settings": ", ".join(f"{k.replace('model__', '')} = {v}"
+                                       for k, v in search.best_params_.items()),
         })
     return rows
 
@@ -136,7 +136,8 @@ def train_stage(df, numeric, categorical, stage):
             model, train[columns], train[TARGET], cv=make_folds(),
             method="predict_proba", n_jobs=-1)[:, 1]
         scores.loc[train["loan_id"], f"pd_{name}"] = out_of_fold
-        scores.loc[test["loan_id"], f"pd_{name}"] = model.predict_proba(test[columns])[:, 1]
+        unseen = model.predict_proba(test[columns])[:, 1]
+        scores.loc[test["loan_id"], f"pd_{name}"] = unseen
         joblib.dump(model, config.MODEL_DIR / f"{stage}_{name}.joblib")
 
     champion = max(searches, key=lambda n: searches[n].best_score_)
@@ -195,13 +196,12 @@ def main():
         "train_default_rate": train[TARGET].mean(),
         "test_loans": len(test),
         "test_default_rate": test[TARGET].mean(),
-        "n_features": len(NUMERIC_FEATURES) + len(CATEGORICAL_FEATURES),
         "log_loss_straight": curve_losses["straight"],
         "log_loss_curved": curve_losses["curved"],
     })
     for row in cv_rows:
         print(f"  {row['stage']:<12} {row['model']:<20} "
-              f"CV AUC {row['cv_auc']:.3f}  {row['best_params']}")
+              f"CV AUC {row['cv_auc']:.3f}  {row['best_settings']}")
     print(f"  champion: {MODEL_NAMES[champion]}")
 
 

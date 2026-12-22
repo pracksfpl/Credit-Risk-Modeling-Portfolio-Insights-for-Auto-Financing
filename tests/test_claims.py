@@ -37,7 +37,8 @@ def test_default_rate_rises_as_tier_falls(r):
 
 def test_affordability_and_ltv_matter_within_a_tier(r):
     assert r.heat_pti.loc["Prime", "16%+"] > 1.5 * r.heat_pti.loc["Prime", "under 8%"]
-    assert r.heat_ltv.loc["Subprime", "110%+"] > 1.3 * r.heat_ltv.loc["Subprime", "95-110%"]
+    subprime = r.heat_ltv.loc["Subprime"]
+    assert subprime["110%+"] > 1.3 * subprime["95-110%"]
 
 
 def test_2022_loans_are_the_worst_vintage(r):
@@ -91,6 +92,25 @@ def test_most_underpriced_loans_are_new_cars(r):
     assert cars.loc["New", "share_of_underpriced"] > 0.5
     assert cars.loc["New", "loans"] < cars.loc["Used", "loans"]
     assert cars.loc["New", "annual_return"] < cars.loc["Used", "annual_return"]
+
+
+def test_pricing_pattern_holds_at_every_funding_cost(r):
+    table = r.tables["funding_sensitivity"]
+    assert (table["underpriced_return"] < 0).all()
+    assert (table["priced_return"] > 0).all()
+    assert (table["new_car_share"] > 0.5).all()
+    # The row for the assumed rate must repeat the main result.
+    main = table.set_index("cost_of_funds").loc[config.COST_OF_FUNDS]
+    assert main["underpriced_share"] == pytest.approx(
+        r.pricing["underpriced_share"], rel=1e-4)
+
+
+def test_longer_loans_carry_more_risk(r):
+    terms = r.tables["segment_term_months"].set_index("term_months")
+    assert terms.loc[84, "default_rate"] > 1.2 * terms.loc[36, "default_rate"]
+    assert terms.loc[84, "el_rate"] > terms.loc[36, "el_rate"]
+    effect = r.tables["odds_ratios"].set_index("term").loc["term_months"]
+    assert effect["odds_ratio"] > 1 and effect["p_value"] < 0.05
 
 
 def test_example_loans_have_one_rate_and_opposite_margins(r):

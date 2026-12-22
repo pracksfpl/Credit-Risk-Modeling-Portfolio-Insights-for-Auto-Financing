@@ -20,8 +20,9 @@ def results_block(r):
         f"- **Strongest predictors:** {drivers}.",
         f"- **Ranking power:** the riskiest 20% of loans hold "
         f"{pct(r.test['top_two_decile_capture'], 0)} of defaults.",
-        f"- **Pricing:** {pct(pr['underpriced_share'], 0)} of 2024 loans were "
-        f"priced below the model's break-even APR and returned "
+        f"- **Pricing:** assuming a {pct(config.COST_OF_FUNDS)} funding cost, "
+        f"{pct(pr['underpriced_share'], 0)} of 2024 loans were priced below the "
+        f"model's break-even APR and returned "
         f"{signed_pct(pr['underpriced_return'])} a year, against "
         f"{signed_pct(pr['priced_return'])} for the rest. "
         f"{pct(new['share_of_underpriced'], 0)} of the underpriced loans were for "

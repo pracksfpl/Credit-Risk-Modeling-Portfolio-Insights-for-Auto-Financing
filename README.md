@@ -22,7 +22,7 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 - **Strongest predictors:** credit score, debt-to-income, payment-to-income and employment type.
 - **Ranking power:** the riskiest 20% of loans hold 57% of defaults.
-- **Pricing:** 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year, against +3.1% for the rest. 84% of the underpriced loans were for new cars.
+- **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year, against +3.1% for the rest. 84% of the underpriced loans were for new cars.
 - **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
 - **Stress test:** expected loss rises from $12.1M to $17.8M.
 - **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.799 on loans still open.
@@ -50,7 +50,8 @@ macOS / Linux:
 Either script creates a virtual environment, installs `requirements.txt`, runs
 the whole pipeline (a few minutes) and then the tests. If your environment is
 already set up, `python run_pipeline.py` is enough. The random seed is fixed, so
-a rerun reproduces the same tables, figures and documents.
+a rerun reproduces the same tables, figures and documents. Tested on Windows 11
+with Python 3.12; another operating system may differ in the last decimals.
 
 ## What the pipeline does
 

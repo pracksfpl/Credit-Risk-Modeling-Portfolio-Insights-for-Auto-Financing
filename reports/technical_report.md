@@ -19,7 +19,8 @@ originated 2022-2024.
   **57%** of all defaults.
 - The strongest predictors are credit score, debt-to-income, payment-to-income and employment type.
 - **12%** of 2024 loans carried an APR below the
-  model's break-even rate. They returned -0.7% a
+  model's break-even rate, assuming the lender funds itself at
+  3.5%. They returned -0.7% a
   year, against +3.1% for the rest.
   84% of the underpriced loans were for new cars.
 - Subprime and deep subprime are 9.4% of
@@ -35,6 +36,7 @@ originated 2022-2024.
 - Contact any borrower who pays late in the first six months.
 
 <!-- pagebreak -->
+
 ## 1. Business question
 
 An auto lender has to decide whom to approve and what APR to charge. I set out
@@ -167,10 +169,17 @@ lost when a loan does default (section 8).
 
 **Negative equity.** A car loses value faster than an ordinary loan pays down.
 On average, electric loans are projected to be underwater for
-29 months, against
-10 months for pickup loans.
+29 months, against 10 months for
+pickup loans.
 
-![Figure 4. The same loan is underwater far longer on a fast-depreciating car.](../outputs/figures/negative_equity.png)
+![Figure 4. The same loan is underwater far longer if the car loses value fast.](../outputs/figures/negative_equity.png)
+
+**Loan length.** Longer loans default more often:
+7.9% of 84-month loans against
+5.1% of 36-month loans, and the effect remains with
+credit score and the other features held fixed (section 7). They also build equity
+more slowly, so expected loss (section 8) rises from
+1.7% to 3.0% of dollars lent.
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 7.2%, 6.5% and 6.6%.
@@ -198,7 +207,10 @@ features.
 random forest (to pick up non-linear effects and interactions), each tuned with
 5-fold cross-validation on log loss. Log loss rewards accurate probabilities,
 which matters because the probabilities feed the dollar calculations later. I
-did not rebalance the classes for the same reason.
+did not rebalance the classes for the same reason. The logistic regression was
+tuned on the strength of its penalty (`alpha`, 1 to 1,000),
+and the forest on its smallest leaf (10 to 100 loans) and the
+share of features each split can use.
 
 **Why curved terms.** A plain logistic regression assumes every feature has a
 straight-line effect on the log-odds of default. On held-out training folds it
@@ -219,12 +231,12 @@ smooth curve (a spline). That moved the super prime prediction to
 
 **Cross-validation results**
 
-| Stage | Model | CV AUC | CV log loss |
-|---|---|---|---|
-| origination | Logistic Regression | 0.774 | 0.2150 |
-| origination | Random Forest | 0.768 | 0.2164 |
-| early warning | Logistic Regression | 0.791 | 0.1976 |
-| early warning | Random Forest | 0.787 | 0.1998 |
+| Stage | Model | Best settings | CV AUC | CV log loss |
+|---|---|---|---|---|
+| origination | Logistic Regression | alpha = 300 | 0.774 | 0.2150 |
+| origination | Random Forest | features = 0.3, leaf = 50 | 0.768 | 0.2164 |
+| early warning | Logistic Regression | alpha = 100 | 0.791 | 0.1976 |
+| early warning | Random Forest | features = 0.3, leaf = 25 | 0.787 | 0.1998 |
 
 The champion (logistic regression) was chosen on cross-validation log
 loss, not on its 2024 results.
@@ -389,8 +401,9 @@ For every loan I solved for the APR at which expected profit is zero:
 break-even APR = funding + servicing + (expected loss + origination cost) / balance
 ```
 
-The balance is measured in dollar-years ($1 owed for one year) and allows for
-early payoffs and for defaults that stop paying partway through.
+The balance is measured in dollar-years ($1 owed for one year). It allows for
+defaults that stop paying partway through and for early payoffs, which cut the
+average balance by 9%.
 
 On the 2024 vintage, which played no part in building the model:
 
@@ -416,8 +429,8 @@ break-even:
 | Prime | 14.6% | 3.1% |
 | Super Prime | 49.8% | 10.0% |
 
-**Example.** Two prime borrowers financed new cars at the same rate, but the
-model sees very different risk:
+**Example.** Two prime borrowers financed new cars at the same rate,
+but the model sees very different risk:
 
 |  | Loan A | Loan B |
 |---|---|---|
@@ -436,6 +449,21 @@ At 7.0%, a lender should expect to lose money on Loan B.
 Neither borrower actually defaulted within 24 months. A break-even rate describes the average of many such
 loans, not one borrower.
 
+**How much depends on the funding cost?** The 3.5% rate is my
+assumption, so I repeated the test with others:
+
+| Funding cost | Loans below break-even | Of those, new cars | Return, below | Return, above |
+|---|---|---|---|---|
+| 2.5% | 3.7% | 78% | -1.3% | +3.8% |
+| 3.5% | 11.6% | 84% | -0.7% | +3.1% |
+| 4.5% | 26.7% | 80% | -0.9% | +2.7% |
+| 5.5% | 45.9% | 73% | -1.3% | +2.7% |
+
+The share of underpriced loans moves a lot, so the
+12% should never be quoted without its assumption. The
+pattern does not change: at every rate, loans below break-even lose money and most
+of them are new-car loans.
+
 The 399 loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
 just for being a promotion.
@@ -446,12 +474,12 @@ just for being a promotion.
 
 I picked the profit-maximizing cutoff on 2022-2023 loans (approve if PD is at
 most 42%) and applied it to 2024. It approves
-99.6% of loans and adds only
-$95K of profit compared with approving all of them. Profit is
-almost flat at high cutoffs, so a blunt decline rule is not the main lever:
-**pricing is**. One caveat: every loan in this data was approved by the
-original lender, so I cannot say how declined applicants would have performed
-(reject inference).
+99.6% of loans and
+adds only $95K of profit compared with
+approving all of them. Profit is almost flat at high cutoffs, so a blunt decline
+rule is not the main lever: **pricing is**. One caveat: every loan in this data was
+approved by the original lender, so I cannot say how declined applicants would
+have performed (reject inference).
 
 ### Stress test
 
@@ -513,10 +541,10 @@ not be tested.
 ## 10. Early-warning model
 
 After a loan is on the books, payment behavior adds information. This second
-model adds three features from months 1-6 (number of late months, worst
-delinquency and share of payments made) and predicts default in months 7-24.
-It only uses loans still open after month 6, so no outcome leaks into the
-features.
+model (a logistic regression, tuned the same way) adds
+three features from months 1-6 (number of late months, worst delinquency and share
+of payments made) and predicts default in months 7-24. It only uses loans still
+open after month 6, so no outcome leaks into the features.
 
 On the 4,446 still-open 2024 loans, AUC improves from
 0.773 with the origination score to
@@ -553,8 +581,9 @@ vehicle class filters:
    even for prime borrowers.
 4. **Act on early delinquency.** Call borrowers at the first late payment in
    months 1-6, before loans reach 60 days.
-5. **Plan for stress.** Hold loss reserves that can absorb a
-   48% rise in expected loss.
+5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
+   to absorb the $5.8M
+   (48%) that the stress case adds.
 6. **Monitor the model.** Track the population stability index and calibration
    for each new vintage and refit yearly.
 
@@ -567,8 +596,9 @@ vehicle class filters:
 - The train/test split is by origination year. In real time, the 24-month results
   of late-2023 loans would not be known until late 2025, so a lender could not
   have used them to score 2024 applications.
-- Funding cost is one flat rate, although market rates rose sharply in 2022-2023,
-  and no macroeconomic variables (unemployment, rates) are in the model.
+- Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
+  Section 8 shows how much the pricing results depend on it.
+- No macroeconomic variables (unemployment, interest rates) are in the model.
 - Returns leave out the extra capital and collection staff that risky loans need,
   so subprime looks better here than it would on a lender's books.
 - The fair-lending check covers age only. A real lender must also consider race,
@@ -578,6 +608,7 @@ vehicle class filters:
   default.
 
 <!-- pagebreak -->
+
 ## References
 
 All links accessed December 2026.

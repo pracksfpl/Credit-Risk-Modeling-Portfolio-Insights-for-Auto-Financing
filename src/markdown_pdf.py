@@ -1,7 +1,8 @@
 """Turn the report's Markdown into a PDF with reportlab.
 
 Only handles what the report uses: headings, paragraphs, bullet and numbered
-lists, tables, images with captions, code blocks, quotes and page breaks.
+lists, tables, images with captions, code blocks, quotes and page breaks. Blocks
+must be separated by a blank line.
 """
 
 import re
@@ -64,8 +65,7 @@ def inline(text):
     return text
 
 
-def make_table(lines, styles, lead=()):
-    """A table kept on one page, together with any lines introducing it."""
+def make_table(lines, styles):
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
             for line in lines if not re.fullmatch(r"\|[-| :]+\|", line.strip())]
     # Column widths follow the longest text in each column, plus some padding.
@@ -82,16 +82,25 @@ def make_table(lines, styles, lead=()):
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
-    return [KeepTogether([*lead, table, Spacer(1, 9)])]
+    return [table, Spacer(1, 9)]
 
 
-def make_image(path, caption, styles, lead=()):
-    """A figure and its caption, kept together with any headings just above."""
+def make_image(path, caption, styles):
     width, height = ImageReader(str(path)).getSize()
     scale = min(PAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height)
-    return [KeepTogether([*lead,
-                          Image(str(path), width * scale, height * scale),
-                          Paragraph(inline(caption), styles["caption"])])]
+    return [Image(str(path), width * scale, height * scale),
+            Paragraph(inline(caption), styles["caption"])]
+
+
+def make_list(block, styles):
+    """Bullets ("- ") or numbers ("1. "); long items may wrap onto new lines."""
+    items = re.split(r"\n(?=- |\d+\. )", block)
+    texts = [" ".join(re.sub(r"^(- |\d+\. )", "", item).split()) for item in items]
+    numbered = block[0].isdigit()
+    return ListFlowable(
+        [Paragraph(inline(text), styles["body"]) for text in texts],
+        bulletType="1" if numbered else "bullet",
+        bulletFormat="%s." if numbered else None, bulletFontSize=9, leftIndent=16)
 
 
 def introduces_next(item):
@@ -103,95 +112,41 @@ def introduces_next(item):
             or re.fullmatch(r"<b>[^<]*</b>", text) is not None)
 
 
-def pop_lead(story):
-    """Remove and return the lines that introduce whatever comes next."""
-    lead = []
-    while story and introduces_next(story[-1]):
-        lead.insert(0, story.pop())
-    return lead
-
-
 def parse(markdown, base_dir, styles):
-    story, paragraph = [], []
-    lines = markdown.split("\n")
-    i = 0
+    """Convert each block of Markdown to reportlab objects."""
+    story = []
 
-    def flush():
-        if paragraph:
-            story.append(Paragraph(inline(" ".join(paragraph)), styles["body"]))
-            paragraph.clear()
+    def add_together(parts):
+        """Keep a table, figure or formula on the same page as its lead-in."""
+        lead = []
+        while story and introduces_next(story[-1]):
+            lead.insert(0, story.pop())
+        story.append(KeepTogether(lead + parts))
 
-    def take(pattern):
-        """Collect a list block: items may wrap onto indented lines."""
-        nonlocal i
-        items = []
-        while i < len(lines):
-            match = re.match(pattern, lines[i])
-            if match:
-                items.append(match.group(1))
-            elif items and lines[i].startswith("  ") and lines[i].strip():
-                items[-1] += " " + lines[i].strip()
-            else:
-                break
-            i += 1
-        return items
-
-    while i < len(lines):
-        line = lines[i]
-        image = re.fullmatch(r"!\[(.*)\]\((.+)\)", line)
-        heading = re.match(r"(#{1,3}) (.+)", line)
-        if not line.strip():
-            flush()
-        elif line.startswith("```"):
-            flush()
-            block = []
-            i += 1
-            while i < len(lines) and not lines[i].startswith("```"):
-                block.append(lines[i])
-                i += 1
-            code = Preformatted("\n".join(block), styles["code"], maxLineLength=85)
-            story.append(KeepTogether([*pop_lead(story), code, Spacer(1, 6)]))
-        elif heading:
-            flush()
+    for block in re.split(r"\n\s*\n", markdown.strip()):
+        lines = block.split("\n")
+        image = re.fullmatch(r"!\[(.*)\]\((.+)\)", block)
+        heading = re.fullmatch(r"(#{1,3}) (.+)", block)
+        if heading:
             style = {1: "title", 2: "h2", 3: "h3"}[len(heading.group(1))]
             story.append(Paragraph(inline(heading.group(2)), styles[style]))
-        elif line.strip() == "<!-- pagebreak -->":
-            flush()
-            story.append(PageBreak())
         elif image:
-            flush()
-            story += make_image((base_dir / image.group(2)).resolve(),
-                                image.group(1), styles, pop_lead(story))
-        elif line.startswith("|"):
-            flush()
-            block = []
-            while i < len(lines) and lines[i].startswith("|"):
-                block.append(lines[i])
-                i += 1
-            story += make_table(block, styles, pop_lead(story))
-            continue
-        elif re.match(r"(- |\d+\. )", line):
-            flush()
-            numbered = line[0].isdigit()
-            items = take(r"\d+\. (.*)" if numbered else r"- (.*)")
-            story.append(ListFlowable(
-                [Paragraph(inline(item), styles["body"]) for item in items],
-                bulletType="1" if numbered else "bullet",
-                bulletFormat="%s." if numbered else None,
-                bulletFontSize=9, leftIndent=16))
-            continue
-        elif line.startswith("> "):
-            flush()
-            block = []
-            while i < len(lines) and lines[i].startswith("> "):
-                block.append(lines[i][2:])
-                i += 1
-            story.append(Paragraph(inline(" ".join(block)), styles["quote"]))
-            continue
+            add_together(make_image((base_dir / image.group(2)).resolve(),
+                                    image.group(1), styles))
+        elif block.startswith("|"):
+            add_together(make_table(lines, styles))
+        elif block.startswith("```"):
+            add_together([Preformatted("\n".join(lines[1:-1]), styles["code"]),
+                          Spacer(1, 6)])
+        elif re.match(r"- |\d+\. ", block):
+            story.append(make_list(block, styles))
+        elif block.startswith("> "):
+            text = " ".join(line.removeprefix("> ") for line in lines)
+            story.append(Paragraph(inline(text), styles["quote"]))
+        elif block == "<!-- pagebreak -->":
+            story.append(PageBreak())
         else:
-            paragraph.append(line.strip())
-        i += 1
-    flush()
+            story.append(Paragraph(inline(" ".join(lines)), styles["body"]))
     return story
 
 
