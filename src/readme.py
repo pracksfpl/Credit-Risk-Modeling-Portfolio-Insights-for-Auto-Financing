@@ -42,6 +42,9 @@ def results_block(r):
         f"- **Luck check:** the pricing results held in all {REDRAWS} new random "
         f"portfolios I simulated. A few smaller numbers were partly luck; section 11 "
         f"of the report lists them.",
+        f"- **Look-ahead check:** with only what a lender knew in January 2024, the "
+        f"underpriced loans still returned "
+        f"{signed_pct(r.redraws.loc['known_underpriced_return', 'here'])} a year.",
     ]
     return "\n".join([START, "", *rows, "", *bullets, "", END])
 

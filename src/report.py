@@ -11,7 +11,8 @@ from src.markdown_pdf import markdown_to_pdf
 from src.results import (bands_for_tier, benchmark_rows, count,
                          expected_inside_interval, gap_is_meaningful, join_words,
                          leading_vintage, load_results, money, pct, redraw_rows,
-                         return_with_interval, signed_pct, underpriced_grid)
+                         return_with_interval, signed_pct, underpriced_grid,
+                         wins_over_design)
 from src.robustness import REDRAWS
 from src.train import model_grid
 
@@ -60,6 +61,10 @@ REFERENCES = [
     "Act), [12 CFR 1002.6(b)(2)](https://www.law.cornell.edu/cfr/text/12/1002.6).",
     "Uniform Guidelines on Employee Selection Procedures, "
     "[29 CFR 1607.4(D)](https://www.law.cornell.edu/cfr/text/29/1607.4).",
+    "Office of the Comptroller of the Currency, Federal Reserve, FDIC and NCUA, "
+    "\"Interagency Policy Statement on Allowances for Credit Losses.\" "
+    "[federalreserve.gov](https://www.federalreserve.gov/frrs/guidance/"
+    "interagency-policy-statement-on-allowances-for-credit-losses.htm)",
 ]
 
 
@@ -110,6 +115,8 @@ originated 2022-2024.
   {pct(p['stress_increase'], 0)}.
 - I repeated the analysis on {REDRAWS} new random portfolios. The pricing results held
   in all of them, but a few smaller numbers here were partly luck (section 11).
+- With only what a lender knew in January 2024, the underpriced loans still returned
+  {signed_pct(r.redraws.loc['known_underpriced_return', 'here'])} a year (section 8).
 
 **What I would recommend**
 
@@ -150,7 +157,9 @@ to answer three questions:
 Lenders publish loan-level files for securitized auto loans through the SEC, but
 those files leave out fields I wanted to study, such as total debt, employment
 type and home ownership [5]. I therefore generated a synthetic portfolio
-(`src/generate_data.py`, random seed {config.RANDOM_SEED}).
+(`src/generate_data.py`, random seed {config.RANDOM_SEED}). Running
+`python run_pipeline.py` rebuilds the data, every table and figure, the dashboard,
+this report and the slides. `docs/data_dictionary.md` defines every column.
 
 {table(["Table", "Rows", "Contents"], tables)}
 
@@ -314,7 +323,8 @@ def method_section(r):
 ({count(t['train_loans'])} loans, {pct(t['train_default_rate'])} default) and
 tested on 2024 originations ({count(t['test_loans'])} loans,
 {pct(t['test_default_rate'])} default). A random split would mix future loans
-into training; this mirrors how a lender would actually use the model.
+into training. Section 6 also tests the model with only the defaults a lender would
+have known about when the 2024 loans were made.
 
 **Preprocessing** happens inside a scikit-learn pipeline, so nothing leaks from
 the validation folds: median imputation with a "was missing" flag, one-hot
@@ -406,7 +416,41 @@ the time:
 {table(["", "Flagged", "Not flagged"], matrix)}
 
 {figure("calibration")}
+
+{design_text(r)}
 """
+
+
+def design_text(r):
+    """Would the model rank loans as well if it had been built differently?"""
+    designs = {
+        "auc_plain": "Application fields only",
+        "auc_dollar_amounts": "Application fields and dollar amounts",
+        "auc": "Application fields and my features (final model)",
+        "known_auc": "Final model, trained on defaults known in January 2024",
+    }
+    rows = [[label, *(f"{r.redraws.loc[name, column]:.3f}"
+                      for column in ("here", "average"))]
+            for name, label in designs.items()]
+    average = r.redraws["average"]
+    gain = average["auc"] - average["auc_dollar_amounts"]
+    defaults = r.training["train_loans"] * r.training["train_default_rate"]
+    return f"""**Would a simpler or earlier model do as well?** I refit the logistic regression with
+other inputs, and with fewer known defaults. The last column repeats the test on
+{REDRAWS} new random portfolios (section 11).
+
+{table(["Logistic regression with", "AUC in this report",
+        f"Average of {REDRAWS} redraws"], rows)}
+
+- **My features help a little.** Here the dollar amounts they are built from (income,
+  loan, payment, other debt and car value) rank loans just as well. In the redraws
+  PTI, DTI, LTV and the depreciation features did better in
+  {wins_over_design(r, 'auc_dollar_amounts')} of {REDRAWS}, by {gain:.3f} on average.
+  The credit score does most of the work.
+- **A lender could have built it in time.** In January 2024 the 2023 loans had at most
+  a year of history, so only {count(r.redraws.loc['known_defaults', 'here'])} of the
+  {count(defaults)} training defaults were known. Trained on those, the model ranks
+  loans nearly as well. Section 8 repeats the pricing test the same way."""
 
 
 def predictor_section(r):
@@ -618,6 +662,8 @@ money was lost on the {count(far_below['loans'])} loans that were further below.
 
 {figure("return_by_margin")}
 
+{hindsight_text(r)}
+
 {new_car_text(r)}
 
 {funding_text(r)}
@@ -630,6 +676,22 @@ just for being a promotion.
 
 {example_table(r)}
 """
+
+
+def hindsight_text(r):
+    here = r.redraws["here"]
+    redraws = r.tables["robustness_draws"].iloc[1:]
+    lost_money = int((redraws["known_underpriced_return"] < 0).sum())
+    return f"""**Would it have worked at the time?** The test above looks ahead: the
+model learned from defaults that nobody could have seen yet when the 2024 loans were
+made. I repeated it with only the history known on 1 January 2024, and scaled the
+probabilities up because young loans have not had time to default. That version flags
+{pct(here['known_underpriced_share'], 0)} of the 2024 loans. They returned
+{signed_pct(here['known_underpriced_return'])} a year, against
+{signed_pct(here['known_priced_return'])} for the rest. In the redraws of section 11 the
+flagged loans lost money in {lost_money} of {REDRAWS} portfolios. So the check still
+works, but less sharply, and it overstates losses more: by
+{pct(here['known_loss_ratio'] - 1, 0)}, compared with {pct(here['loss_ratio'] - 1, 0)}."""
 
 
 def new_car_text(r):
@@ -845,12 +907,12 @@ def closing_section(r):
 `dashboard/AutoLoanRisk.pbip` has three pages, each with vintage, condition and
 vehicle class filters:
 
-- **Portfolio Overview** - headline figures and default rate by credit tier,
-  borrower segment and vehicle class.
-- **Risk Drivers** - default rate by tier against payment-to-income and
-  loan-to-value bands, and predicted versus actual by risk band.
-- **Loss and Pricing** - return by tier and risk band, share of expected loss,
-  and a pricing table by tier.
+- **Portfolio Overview** - default rate by credit tier, borrower segment and vehicle
+  class.
+- **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
+  predicted versus actual.
+- **Loss and Pricing** - return by tier and risk band, expected loss, and pricing by
+  tier.
 
 ## 13. Recommendations
 
@@ -871,7 +933,9 @@ vehicle class filters:
    months 1-6, before loans reach 60 days.
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
    to absorb the {money(p['stress_el'] - p['stress_base_el'])}
-   ({pct(p['stress_increase'], 0)}) that the stress case adds.
+   ({pct(p['stress_increase'], 0)}) that the stress case adds. Banks must reserve
+   for the whole loan term [8], so a real reserve would be higher than my 24-month
+   figure.
 6. **Monitor the model.** It leans slightly high for 2024 because it learned from
    riskier years. Check calibration and the population stability index on each new
    vintage, and refit when either one drifts.
@@ -883,9 +947,8 @@ vehicle class filters:
 - The 24-month window misses later defaults, especially on 72-84 month loans, and
   charges the whole booking cost to the first two years. Balances still open at
   month 24 are counted at full value, even if late.
-- The train/test split is by origination year. In real time, the 24-month results
-  of late-2023 loans would not be known until late 2025, so a lender could not
-  have used them to score 2024 applications.
+- The main results use 24-month outcomes that a lender would not have had in January
+  2024. Section 8 repeats the pricing test without them.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
   Section 8 shows how much the pricing results depend on it.
 - No macroeconomic variables (unemployment, interest rates) are in the model.
@@ -903,16 +966,6 @@ vehicle class filters:
 All links accessed December 2026.
 
 {references}
-
-## Appendix: reproducing this work
-
-Column definitions are in `docs/data_dictionary.md`. To rebuild every table,
-figure, the dashboard, this report and the slides:
-
-```
-pip install -r requirements.txt
-python run_pipeline.py
-```
 """
 
 

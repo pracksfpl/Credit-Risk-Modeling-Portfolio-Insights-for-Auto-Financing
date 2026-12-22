@@ -9,7 +9,8 @@ import pytest
 
 from src import config
 from src.results import (bands_for_tier, expected_inside_interval, leading_vintage,
-                         load_results, redraw_rows, underpriced_grid)
+                         load_results, redraw_rows, underpriced_grid,
+                         wins_over_design)
 from src.robustness import REDRAWS
 
 pytestmark = pytest.mark.skipif(not config.METRICS_FILE.exists(),
@@ -214,6 +215,27 @@ def test_first_draw_repeats_the_main_results(r):
             "late_payer_default_rate": r.early["flagged_default_rate"],
             "electric_lgd": r.lgd["Electric"]}.items():
         assert here[name] == pytest.approx(value, rel=1e-3), name
+
+
+def test_engineered_features_help_a_little(r):
+    here = r.redraws["here"]
+    # "Rank loans just as well" here, but "did better" in most redraws.
+    assert abs(here["auc"] - here["auc_dollar_amounts"]) < 0.002
+    assert wins_over_design(r, "auc_dollar_amounts") >= 0.7 * REDRAWS
+    assert wins_over_design(r, "auc_plain") >= 0.8 * REDRAWS
+
+
+def test_results_hold_without_hindsight(r, redraws):
+    here, average = r.redraws["here"], r.redraws["average"]
+    defaults = r.training["train_loans"] * r.training["train_default_rate"]
+    assert here["known_defaults"] < defaults / 2
+    for column in (here, average):       # "ranks loans nearly as well"
+        assert 0 < column["auc"] - column["known_auc"] < 0.01
+    assert here["known_priced_return"] > 0.02
+    # "Still works, but less sharply, and it overstates losses more."
+    assert here["underpriced_return"] < here["known_underpriced_return"] < 0
+    assert (redraws["known_underpriced_return"] < 0).mean() >= 0.8
+    assert here["known_loss_ratio"] > here["loss_ratio"]
 
 
 def test_conclusions_hold_in_every_redraw(r, redraws):

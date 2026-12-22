@@ -23,7 +23,7 @@ from src.features import NUMERIC_FEATURES, TARGET
 from src.office import make_reproducible
 from src.results import (MIN_LOANS, benchmark_rows, count, gap_is_meaningful,
                          join_words, load_results, money, pct, redraw_rows,
-                         signed_pct)
+                         signed_pct, wins_over_design)
 from src.robustness import REDRAWS
 from src.utils import load_processed
 
@@ -390,6 +390,9 @@ def model_slide(deck, r):
         "Chosen by cross-validation log loss, not by test results",
         f"Predicts {pct(r.champion['mean_predicted'])} default on average vs "
         f"{pct(r.champion['actual_rate'])} actual, within the margin of error",
+        f"My engineered features beat raw dollar amounts in "
+        f"{wins_over_design(r, 'auc_dollar_amounts')} of {REDRAWS} random portfolios, "
+        "by a small margin",
     ], size=16)
 
 
@@ -506,12 +509,15 @@ def example_slide(deck, r):
 def pricing_slide(deck, r):
     pr = r.pricing
     low, high = pr["underpriced_return_interval"]
+    known = r.redraws.loc["known_underpriced_return", "here"]
     slide = new_slide(
         deck, "Loans priced below break-even lose money, as the model expected",
         "Break-even APR = funding + servicing + (expected loss + origination "
         "cost) / expected balance. Each pair of bars is a group of 2024 loans, "
         "sorted by how far the APR is above or below break-even. Realized returns "
-        "follow the expected ones, so the break-even rate can be trusted.")
+        "follow the expected ones, so the break-even rate can be trusted. If asked "
+        "about look-ahead: with only what was known in January 2024, the flagged "
+        f"loans still returned {signed_pct(known)} a year.")
     table = r.tables["return_by_margin"]
     add_text(slide, (0.6, 1.7, 8.4, 0.45),
              ["Annual return by APR minus break-even APR (points)"], size=18, bold=True)
@@ -566,7 +572,9 @@ def stress_slide(deck, r):
     slide = new_slide(
         deck, f"A recession scenario raises expected loss "
               f"{pct(p['stress_increase'], 0)}",
-        "Two shocks together: default odds up and auction prices down.")
+        "Two shocks together: default odds up and auction prices down. Banks must "
+        "reserve for the whole loan term, so a real reserve would be higher than "
+        "this 24-month figure.")
     table = r.tables["stress_test"]
     add_bar_chart(slide, (0.5, 1.7, 8.9, 5.1), list(table["credit_tier"]),
                   {"Base case": table["base_el_rate"],
@@ -578,8 +586,9 @@ def stress_slide(deck, r):
          f"prices -{pct(config.STRESS_PRICE_SHOCK, 0)}", {"size": 15}),
         (f"{money(p['stress_base_el'])} \u2192 {money(p['stress_el'])}",
          {"size": 24, "bold": True, "color": DARK_ORANGE}),
-        (f"Reserves cover the expected {money(p['stress_base_el'])}. The extra "
-         f"{money(p['stress_el'] - p['stress_base_el'])} has to come from capital.",
+        (f"Reserves cover the {money(p['stress_base_el'])} expected over 24 months. "
+         f"The extra {money(p['stress_el'] - p['stress_base_el'])} has to come from "
+         "capital.",
          {"size": 15}),
     ])
     add_footnote(slide, "Expected loss as a share of dollars lent, by credit tier.")
@@ -617,9 +626,9 @@ def robustness_slide(deck, r):
         "was partly luck, and the model predicts too much loss every time because the "
         "2022-23 loans it learned from were riskier than 2024 loans.")
     rows = redraw_rows(r)
-    shown = ["auc", "lead_over_score", "underpriced_return", "priced_return",
-             "high_ltv_return", "other_ltv_return", "late_payer_default_rate",
-             "loss_ratio"]
+    shown = ["auc", "lead_over_score", "underpriced_return",
+             "known_underpriced_return", "priced_return", "high_ltv_return",
+             "other_ltv_return", "late_payer_default_rate", "loss_ratio"]
     add_table(slide, (0.6, 1.8, 12.1, 4.2),
               [["Result", "This project", f"Average of {REDRAWS}", "Lowest to highest"],
                *[rows[name] for name in shown]], [2.4, 1, 1, 1.3], size=16)
@@ -695,7 +704,8 @@ def limits_slide(deck, r):
         "Every loan was approved, so declined applicants are unknown (reject "
         "inference)",
         "24-month window misses later defaults on long loans",
-        "In 2024 a lender could not yet see how late-2023 loans turned out",
+        "The model learned from defaults not yet known in January 2024 (without them "
+        "the pricing result is weaker but still holds)",
         "Returns ignore the extra capital that risky loans require",
     ], size=17)
     add_text(slide, (6.9, 1.75, 5.8, 0.45), ["Next steps"], size=20, bold=True,

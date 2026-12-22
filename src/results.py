@@ -144,6 +144,8 @@ def redraw_rows(results):
         "loss_ratio": ("Predicted loss as a share of actual loss", whole),
         "underpriced_share": ("Loans priced below break-even", pct),
         "underpriced_return": ("Return on loans below break-even", signed_pct),
+        "known_underpriced_return": ("Same, with January 2024 knowledge only",
+                                     signed_pct),
         "priced_return": ("Return on loans above break-even", signed_pct),
         "high_ltv_return": ("Return above 120% loan-to-value", signed_pct),
         "other_ltv_return": ("Return up to 120% loan-to-value", signed_pct),
@@ -156,6 +158,12 @@ def redraw_rows(results):
         rows[name] = [label, show(row["here"]), show(row["average"]),
                       f"{show(row['lowest'])} to {show(row['highest'])}"]
     return rows
+
+
+def wins_over_design(results, other):
+    """In how many redraws the final model's AUC beat another design's."""
+    redraws = results.tables["robustness_draws"].iloc[1:]
+    return int((redraws["auc"] > redraws[other]).sum())
 
 
 def bands_for_tier(results, tier):

@@ -29,6 +29,13 @@ CATEGORICAL_FEATURES = [
 ]
 EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
 
+# The features built in this file, and the dollar amounts they are built from.
+# src/robustness.py tests whether building them was worth it.
+ENGINEERED_FEATURES = ["pti_ratio", "dti_ratio", "ltv", "depreciation_rate",
+                       "months_underwater"]
+DOLLAR_AMOUNTS = ["annual_income", "loan_amount", "monthly_payment",
+                  "existing_monthly_debt", "market_value"]
+
 # Tied to age and no help to accuracy (src/fair_lending.py checks both).
 AGE_PROXIES = ["credit_history_years", "first_time_buyer"]
 

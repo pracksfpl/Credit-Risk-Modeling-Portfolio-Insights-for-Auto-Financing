@@ -71,6 +71,12 @@ def fit_loss_model(df, recoveries, price_shock=0.0):
     return lgd_model, payments_made
 
 
+def multiply_odds(pd_values, factor):
+    """Scale default probabilities without letting any of them pass 100%."""
+    odds = factor * pd_values / (1 - pd_values)
+    return odds / (1 + odds)
+
+
 def expected_loss(df, pd_values, loss_model):
     lgd_model, payments_made = loss_model
     lgd = np.clip(lgd_model.predict(df[["vehicle_class", "ltv"]]), 0, 1)
@@ -332,8 +338,7 @@ def save_heatmap(df, band, name):
 
 def stress_test(df, recoveries):
     stressed_model = fit_loss_model(df, recoveries, config.STRESS_PRICE_SHOCK)
-    odds = df["pd"] / (1 - df["pd"]) * config.STRESS_ODDS_MULTIPLIER
-    stressed_pd = odds / (1 + odds)
+    stressed_pd = multiply_odds(df["pd"], config.STRESS_ODDS_MULTIPLIER)
     stressed, _, _ = expected_loss(df, stressed_pd, stressed_model)
     table = (df.assign(base=df["expected_loss"], stressed=stressed)
              .groupby("credit_tier")[["base", "stressed", "loan_amount"]].sum()

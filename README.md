@@ -28,6 +28,7 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 - **Stress test:** expected loss rises from $12.1M to $17.9M.
 - **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.798 on loans still open.
 - **Luck check:** the pricing results held in all 20 new random portfolios I simulated. A few smaller numbers were partly luck; section 11 of the report lists them.
+- **Look-ahead check:** with only what a lender knew in January 2024, the underpriced loans still returned -0.4% a year.
 
 <!-- results:end -->
 
@@ -67,7 +68,7 @@ Python 3.12; another operating system may differ in the last decimals.
 | Out-of-time evaluation and interpretation | `src/evaluate.py` | `outputs/tables/`, `outputs/metrics.json` |
 | Expected loss, pricing, cutoff, stress test | `src/portfolio.py` | `outputs/tables/` |
 | Fair-lending check by age | `src/fair_lending.py` | `outputs/tables/` |
-| Repeat the main results on 20 new random portfolios | `src/robustness.py` | `outputs/tables/` |
+| Repeat the main results on 20 new random portfolios, and without look-ahead | `src/robustness.py`, `src/hindsight.py` | `outputs/tables/` |
 | Charts | `src/visualize.py` | `outputs/figures/` |
 | Power BI project, checked without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py` | `dashboard/` |
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |

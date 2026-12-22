@@ -3,6 +3,9 @@
 Every other result comes from one simulated portfolio, so some of them could be
 luck. This step simulates 20 more portfolios with new seeds, refits both models
 with the settings already tuned, and recomputes the main results on each one.
+
+It also tries other inputs for the logistic regression, and repeats the pricing
+check with only what a lender knew in January 2024 (src/hindsight.py).
 """
 
 import joblib
@@ -12,13 +15,24 @@ from sklearn.metrics import roc_auc_score
 
 from src import config
 from src.evaluate import odds_ratios, score_only_benchmark
-from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET, build_features
+from src.features import (CATEGORICAL_FEATURES, DOLLAR_AMOUNTS, ENGINEERED_FEATURES,
+                          NUMERIC_FEATURES, TARGET, build_features)
 from src.generate_data import generate
+from src.hindsight import results_without_hindsight
 from src.portfolio import LTV_BINS, annual_return, score_loans
-from src.train import split_by_vintage
+from src.train import SPLINE_FEATURES, make_pipeline, split_by_vintage
 from src.utils import save_table
 
 REDRAWS = 20
+
+
+def auc_with_inputs(numeric, logistic, train, test):
+    """2024 AUC of the logistic regression with other numeric features."""
+    columns = numeric + CATEGORICAL_FEATURES
+    curves = [c for c in numeric if c in SPLINE_FEATURES + DOLLAR_AMOUNTS]
+    model = make_pipeline(clone(logistic["model"]), numeric, splines=curves)
+    model.fit(train[columns], train[TARGET])
+    return roc_auc_score(test[TARGET], model.predict_proba(test[columns])[:, 1])
 
 
 def one_draw(seed, logistic, forest):
@@ -44,6 +58,7 @@ def one_draw(seed, logistic, forest):
     paid_late = ((test["open_after_early_window"] == 1)
                  & (test["early_late_months"] > 0))
     electric = loans["vehicle_class"] == "Electric"
+    plain = [c for c in NUMERIC_FEATURES if c not in ENGINEERED_FEATURES]
     return {
         "seed": seed,
         "auc": auc(test["pd"]),
@@ -60,6 +75,11 @@ def one_draw(seed, logistic, forest):
         "late_payer_default_rate": test.loc[paid_late, TARGET].mean(),
         "electric_lgd": loans.loc[electric, "lgd"].mean(),
         "worst_vintage": loans.groupby("vintage")[TARGET].mean().idxmax(),
+        "auc_plain": auc_with_inputs(plain, logistic, train, test),
+        "auc_dollar_amounts": auc_with_inputs(plain + DOLLAR_AMOUNTS, logistic,
+                                              train, test),
+        **results_without_hindsight(logistic, train, test, tables["payments"],
+                                    tables["recoveries"]),
         **odds_ratios(train).set_index("term")["odds_ratio"].add_prefix("odds_"),
     }
 

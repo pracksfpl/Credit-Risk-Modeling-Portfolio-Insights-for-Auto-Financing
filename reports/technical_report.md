@@ -33,6 +33,8 @@ originated 2022-2024.
   48%.
 - I repeated the analysis on 20 new random portfolios. The pricing results held
   in all of them, but a few smaller numbers here were partly luck (section 11).
+- With only what a lender knew in January 2024, the underpriced loans still returned
+  -0.4% a year (section 8).
 
 **What I would recommend**
 
@@ -55,7 +57,9 @@ to answer three questions:
 Lenders publish loan-level files for securitized auto loans through the SEC, but
 those files leave out fields I wanted to study, such as total debt, employment
 type and home ownership [5]. I therefore generated a synthetic portfolio
-(`src/generate_data.py`, random seed 42).
+(`src/generate_data.py`, random seed 42). Running
+`python run_pipeline.py` rebuilds the data, every table and figure, the dashboard,
+this report and the slides. `docs/data_dictionary.md` defines every column.
 
 | Table | Rows | Contents |
 |---|---|---|
@@ -202,7 +206,8 @@ p = 0.33), but 2022 was also the worst year in 16 of the
 (10,270 loans, 6.8% default) and
 tested on 2024 originations (4,730 loans,
 6.6% default). A random split would mix future loans
-into training; this mirrors how a lender would actually use the model.
+into training. Section 6 also tests the model with only the defaults a lender would
+have known about when the 2024 loans were made.
 
 **Preprocessing** happens inside a scikit-learn pipeline, so nothing leaks from
 the validation folds: median imputation with a "was missing" flag, one-hot
@@ -280,6 +285,27 @@ the time:
 | Actually repaid | 1,209 | 3,211 |
 
 ![Figure 7. Predicted against actual default rate, and share of defaults captured.](../outputs/figures/calibration.png)
+
+**Would a simpler or earlier model do as well?** I refit the logistic regression with
+other inputs, and with fewer known defaults. The last column repeats the test on
+20 new random portfolios (section 11).
+
+| Logistic regression with | AUC in this report | Average of 20 redraws |
+|---|---|---|
+| Application fields only | 0.773 | 0.769 |
+| Application fields and dollar amounts | 0.778 | 0.774 |
+| Application fields and my features (final model) | 0.777 | 0.778 |
+| Final model, trained on defaults known in January 2024 | 0.771 | 0.775 |
+
+- **My features help a little.** Here the dollar amounts they are built from (income,
+  loan, payment, other debt and car value) rank loans just as well. In the redraws
+  PTI, DTI, LTV and the depreciation features did better in
+  16 of 20, by 0.004 on average.
+  The credit score does most of the work.
+- **A lender could have built it in time.** In January 2024 the 2023 loans had at most
+  a year of history, so only 315 of the
+  700 training defaults were known. Trained on those, the model ranks
+  loans nearly as well. Section 8 repeats the pricing test the same way.
 
 ## 7. What predicts default
 
@@ -436,6 +462,17 @@ inside the 95% interval. Loans less than a point short roughly broke even, so th
 money was lost on the 177 loans that were further below.
 
 ![Figure 11. Expected and realized return by pricing margin.](../outputs/figures/return_by_margin.png)
+
+**Would it have worked at the time?** The test above looks ahead: the
+model learned from defaults that nobody could have seen yet when the 2024 loans were
+made. I repeated it with only the history known on 1 January 2024, and scaled the
+probabilities up because young loans have not had time to default. That version flags
+13% of the 2024 loans. They returned
+-0.4% a year, against
++3.1% for the rest. In the redraws of section 11 the
+flagged loans lost money in 18 of 20 portfolios. So the check still
+works, but less sharply, and it overstates losses more: by
+19%, compared with 9%.
 
 **Most underpriced loans are for new cars.** New cars are
 43% of the 2024 loans, but
@@ -605,6 +642,7 @@ main results:
 | Predicted loss as a share of actual loss | 109% | 114% | 105% to 125% |
 | Loans priced below break-even | 11.6% | 12.5% | 11.1% to 13.7% |
 | Return on loans below break-even | -0.7% | -0.8% | -1.6% to -0.1% |
+| Same, with January 2024 knowledge only | -0.4% | -0.5% | -1.2% to +0.0% |
 | Return on loans above break-even | +3.1% | +3.2% | +2.9% to +3.5% |
 | Return above 120% loan-to-value | +0.2% | +0.1% | -0.9% to +1.0% |
 | Return up to 120% loan-to-value | +2.2% | +2.2% | +2.1% to +2.3% |
@@ -635,12 +673,12 @@ some loans look more underpriced than they are.
 `dashboard/AutoLoanRisk.pbip` has three pages, each with vintage, condition and
 vehicle class filters:
 
-- **Portfolio Overview** - headline figures and default rate by credit tier,
-  borrower segment and vehicle class.
-- **Risk Drivers** - default rate by tier against payment-to-income and
-  loan-to-value bands, and predicted versus actual by risk band.
-- **Loss and Pricing** - return by tier and risk band, share of expected loss,
-  and a pricing table by tier.
+- **Portfolio Overview** - default rate by credit tier, borrower segment and vehicle
+  class.
+- **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
+  predicted versus actual.
+- **Loss and Pricing** - return by tier and risk band, expected loss, and pricing by
+  tier.
 
 ## 13. Recommendations
 
@@ -661,7 +699,9 @@ vehicle class filters:
    months 1-6, before loans reach 60 days.
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
    to absorb the $5.8M
-   (48%) that the stress case adds.
+   (48%) that the stress case adds. Banks must reserve
+   for the whole loan term [8], so a real reserve would be higher than my 24-month
+   figure.
 6. **Monitor the model.** It leans slightly high for 2024 because it learned from
    riskier years. Check calibration and the population stability index on each new
    vintage, and refit when either one drifts.
@@ -673,9 +713,8 @@ vehicle class filters:
 - The 24-month window misses later defaults, especially on 72-84 month loans, and
   charges the whole booking cost to the first two years. Balances still open at
   month 24 are counted at full value, even if late.
-- The train/test split is by origination year. In real time, the 24-month results
-  of late-2023 loans would not be known until late 2025, so a lender could not
-  have used them to score 2024 applications.
+- The main results use 24-month outcomes that a lender would not have had in January
+  2024. Section 8 repeats the pricing test without them.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
   Section 8 shows how much the pricing results depend on it.
 - No macroeconomic variables (unemployment, interest rates) are in the model.
@@ -699,13 +738,4 @@ All links accessed December 2026.
 5. U.S. Securities and Exchange Commission, Regulation AB, Schedule AL, [17 CFR 229.1125](https://www.law.cornell.edu/cfr/text/17/229.1125).
 6. Consumer Financial Protection Bureau, Regulation B (Equal Credit Opportunity Act), [12 CFR 1002.6(b)(2)](https://www.law.cornell.edu/cfr/text/12/1002.6).
 7. Uniform Guidelines on Employee Selection Procedures, [29 CFR 1607.4(D)](https://www.law.cornell.edu/cfr/text/29/1607.4).
-
-## Appendix: reproducing this work
-
-Column definitions are in `docs/data_dictionary.md`. To rebuild every table,
-figure, the dashboard, this report and the slides:
-
-```
-pip install -r requirements.txt
-python run_pipeline.py
-```
+8. Office of the Comptroller of the Currency, Federal Reserve, FDIC and NCUA, "Interagency Policy Statement on Allowances for Credit Losses." [federalreserve.gov](https://www.federalreserve.gov/frrs/guidance/interagency-policy-statement-on-allowances-for-credit-losses.htm)
