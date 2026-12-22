@@ -263,6 +263,7 @@ def segment_summary(df, by):
         default_rate=(TARGET, "mean"),
         avg_pd=("pd", "mean"),
         avg_apr=("apr", "mean"),
+        avg_score=("credit_score", "mean"),
         avg_ltv=("ltv", "mean"),
         avg_pti=("pti_ratio", "mean"),
         expected_loss=("expected_loss", "sum"),
@@ -479,6 +480,7 @@ def analyze_losses(df, test, recoveries, loss_model):
         "test_actual_loss_interval": list(loss_interval),
         "test_annual_loss": {"All": annual_loss(test),
                              **{name: annual_loss(g) for name, g in by_condition}},
+        "test_average_ltv": by_condition["ltv"].mean().to_dict(),
         "test_used_share_of_dollars": (by_condition["loan_amount"].sum()["Used"]
                                        / test["loan_amount"].sum()),
         "vintage_p_value": vintage_p_value,

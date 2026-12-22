@@ -87,7 +87,7 @@
                             },
                             "value": {
                               "Literal": {
-                                "Value": "0.05D"
+                                "Value": "0.1D"
                               }
                             }
                           }

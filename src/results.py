@@ -22,7 +22,7 @@ TABLES = [
     "pricing_by_condition", "pricing_by_tier_condition", "return_by_ltv",
     "return_by_tier_ltv", "funding_sensitivity", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
-    "benchmarks", "fair_lending_age", "robustness_draws",
+    "benchmarks", "benchmarks_late", "fair_lending_age", "robustness_draws",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -38,6 +38,11 @@ def signed_pct(value, digits=1):
 def points(value):
     """The difference between two percentages, such as '+0.3' points."""
     return f"{value * 100:+.1f}"
+
+
+def auc_gap(value):
+    """The difference between two AUCs, such as '+0.019'."""
+    return f"{value:+.3f}".replace("-0.000", "0.000")
 
 
 def return_with_interval(row):
@@ -81,8 +86,6 @@ def load_results():
     models = metrics["test"]["models"]
     redraws = redraw_summary(tables["robustness_draws"])
     name = metrics["training"]["champion_name"]
-    other = ("Random Forest" if name == "Logistic Regression"
-             else "Logistic Regression")
     return SimpleNamespace(
         metrics=metrics,
         tables=tables,
@@ -94,9 +97,7 @@ def load_results():
         fairness=metrics["fair_lending"],
         cutoff=metrics["cutoff"],
         champion_name=name,
-        other_name=other,
         champion=models[name],
-        other=models[other],
         benchmark=models["Credit score only"],
         importance=tables[f"importance_{champion}"],
         tiers=tables["segment_credit_tier"].set_index("credit_tier"),
@@ -138,8 +139,8 @@ def redraw_rows(results):
     whole = partial(pct, digits=0)
     formats = {
         "auc": ("AUC", "{:.3f}".format),
-        "lead_over_score": ("AUC lead over the credit score alone", "{:+.3f}".format),
-        "lead_over_forest": ("AUC lead over the random forest", "{:+.3f}".format),
+        "lead_over_score": ("AUC lead over the credit score alone", auc_gap),
+        "lead_over_forest": ("AUC lead over the random forest", auc_gap),
         "default_rate_error": ("Predicted minus actual default rate (points)", points),
         "loss_ratio": ("Predicted loss as a share of actual loss", whole),
         "underpriced_share": ("Loans priced below break-even", pct),
@@ -150,7 +151,8 @@ def redraw_rows(results):
         "high_ltv_return": ("Return above 120% loan-to-value", signed_pct),
         "other_ltv_return": ("Return up to 120% loan-to-value", signed_pct),
         "late_payer_default_rate": ("Default rate after an early late payment", whole),
-        "electric_lgd": ("Loss given default, electric cars", whole),
+        "electric_lgd_gap": ("Loss given default, electric minus pickup (points)",
+                             points),
     }
     rows = {}
     for name, (label, show) in formats.items():
@@ -158,6 +160,16 @@ def redraw_rows(results):
         rows[name] = [label, show(row["here"]), show(row["average"]),
                       f"{show(row['lowest'])} to {show(row['highest'])}"]
     return rows
+
+
+def lucky_results(results):
+    """[result, this report, average] for results outside the range of the redraws."""
+    table = results.redraws
+    typical = table["here"].between(table["lowest"], table["highest"])
+    rows = [row[:3] for name, row in redraw_rows(results).items() if not typical[name]]
+    odds = results.odds[~results.odds["typical"]]
+    return rows + [[f"Odds ratio, {row.label}", f"{row.odds_ratio:.2f}",
+                    f"{row.average:.2f}"] for row in odds.itertuples()]
 
 
 def wins_over_design(results, other):
@@ -174,12 +186,24 @@ def bands_for_tier(results, tier):
 
 
 def benchmark_rows(results):
-    """[measure, simulated, published, reference] with the figures as text."""
+    """Measure, then simulated and published for new cars and for used cars."""
     show = {"dollars": lambda v: f"${v:,.0f}", "percent": pct,
-            "whole percent": lambda v: pct(v, 0)}
-    return [[row.measure, show[row.unit](row.simulated),
-             show[row.unit](row.published), f"[{row.reference}]"]
+            "rate": partial(pct, digits=2), "months": "{:.1f}".format,
+            "score": "{:.0f}".format}
+    return [[row.measure] + [show[row.unit](value) for value in (
+                row.new_simulated, row.new_published,
+                row.used_simulated, row.used_published)]
             for row in results.tables["benchmarks"].itertuples()]
+
+
+def late_payment_rows(results):
+    """Measure, simulated, published. The CFPB rounds its figure, the large one."""
+    rows = []
+    for row in results.tables["benchmarks_late"].itertuples():
+        digits = 0 if row.published > 0.1 else 2
+        rows.append([row.measure, pct(row.simulated, digits),
+                     pct(row.published, digits)])
+    return rows
 
 
 def underpriced_grid(results):
@@ -209,9 +233,3 @@ def leading_vintage(results):
     worst = curves.iloc[-1].idxmax()
     ahead = curves[worst] > curves.drop(columns=worst).max(axis=1)
     return worst, int(ahead[~ahead].index.max()) + 1
-
-
-def gap_is_meaningful(results, model_name):
-    """True when the 95% interval for (champion - model) excludes zero."""
-    low, high = results.test["champion_vs"][model_name]
-    return low > 0 or high < 0

@@ -66,21 +66,18 @@ def save(fig, name, note=None):
     plt.close(fig)
 
 
-def label_bars(ax, bars, values, fmt="{:.1%}", horizontal=False):
-    if not horizontal:
-        ax.margins(y=0.12)     # room for the numbers above the tallest bar
+def label_bars(ax, bars, values, fmt="{:.1%}"):
+    ax.margins(y=0.12)     # room for the numbers above the tallest bar
     for bar, value in zip(bars, values):
-        if horizontal:
-            ax.annotate(fmt.format(value),
-                        (bar.get_width(), bar.get_y() + bar.get_height() / 2),
-                        xytext=(4, 0), textcoords="offset points", va="center",
-                        fontsize=9, bbox={"facecolor": "white", "edgecolor": "none",
-                                          "pad": 0.6})
-        else:
-            ax.annotate(fmt.format(value),
-                        (bar.get_x() + bar.get_width() / 2, bar.get_height()),
-                        xytext=(0, 3), textcoords="offset points", ha="center",
-                        fontsize=9)
+        ax.annotate(fmt.format(value),
+                    (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                    xytext=(0, 3), textcoords="offset points", ha="center",
+                    fontsize=9)
+
+
+def legend_above(ax):
+    """Two series side by side above the plot, where no bar can reach them."""
+    ax.legend(loc="lower right", bbox_to_anchor=(1, 1), ncols=2, borderaxespad=0.2)
 
 
 # ---------------------------------------------------------------------------
@@ -101,13 +98,13 @@ def default_by_tier():
 def draw_heatmap(ax, name, title, xlabel):
     values = heatmap({key: load_table(key) for key in
                       (f"heatmap_{name}", f"heatmap_{name}_counts")}, name)
-    ax.imshow(values.to_numpy(), cmap=SEQUENTIAL, vmin=0, vmax=0.6, aspect="auto")
+    ax.imshow(values.to_numpy(), cmap=SEQUENTIAL, vmin=0, vmax=0.4, aspect="auto")
     for i in range(values.shape[0]):
         for j in range(values.shape[1]):
             value = values.iat[i, j]
             if pd.notna(value):
                 ax.text(j, i, f"{value:.0%}", ha="center", va="center", fontsize=9,
-                        color="white" if value > 0.42 else INK)
+                        color="white" if value > 0.27 else INK)
     ax.set_xticks(range(values.shape[1]), values.columns)
     ax.set_yticks(range(values.shape[0]), values.index)
     ax.set_xlabel(xlabel)
@@ -134,9 +131,14 @@ def segment_defaults():
     overall = load_metrics()["portfolio"]["default_rate"]
     for ax, (name, column, title) in zip(axes, panels):
         table = load_table(name).sort_values("default_rate")
-        bars = ax.barh(table[column], table["default_rate"], color=BLUE, height=0.62)
-        label_bars(ax, bars, table["default_rate"], horizontal=True)
+        ax.barh(table[column], table["default_rate"], color=BLUE, height=0.62)
         ax.axvline(overall, color=MUTED, linewidth=1)
+        for y, rate in enumerate(table["default_rate"]):
+            # The average line would cut through the label of a bar that ends just
+            # short of it, so that label goes to the right of the line.
+            start = overall if 0.75 * overall < rate < overall else rate
+            ax.annotate(pct(rate), (start, y), xytext=(4, 0), va="center",
+                        textcoords="offset points", fontsize=9)
         percent_axis(ax.xaxis)
         ax.set_xlim(0, table["default_rate"].max() * 1.2)
         ax.grid(axis="y", visible=False)
@@ -276,7 +278,7 @@ def loss_concentration():
     ax.set_xticks(x, table["credit_tier"])
     percent_axis(ax.yaxis)
     ax.grid(axis="x", visible=False)
-    ax.legend()
+    legend_above(ax)
     ax.set_title("Where the expected loss sits")
     save(fig, "loss_concentration")
 
@@ -395,7 +397,7 @@ def stress_chart():
     ax.set_xticks(x, table["credit_tier"])
     percent_axis(ax.yaxis)
     ax.grid(axis="x", visible=False)
-    ax.legend()
+    legend_above(ax)
     ax.set_title("Expected loss rate under stress")
     save(fig, "stress_test")
 

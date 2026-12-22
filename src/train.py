@@ -77,7 +77,7 @@ def model_grid():
         # Trees find curves and thresholds on their own.
         "forest": (
             RandomForestClassifier(n_estimators=400, random_state=seed), [],
-            {"model__min_samples_leaf": [10, 25, 50, 100],
+            {"model__min_samples_leaf": [5, 10, 25, 50, 100],
              "model__max_features": ["sqrt", 0.3, 0.5]},
         ),
     }

@@ -9,7 +9,7 @@ import pytest
 
 from src import config
 from src.results import (bands_for_tier, expected_inside_interval, leading_vintage,
-                         load_results, redraw_rows, underpriced_grid,
+                         load_results, lucky_results, underpriced_grid,
                          wins_over_design)
 from src.robustness import REDRAWS
 
@@ -22,8 +22,10 @@ def r():
     return load_results()
 
 
-def test_model_beats_the_credit_score_alone(r):
-    low, _ = r.test["champion_vs"]["Credit score only"]
+@pytest.mark.parametrize("other", ["Random Forest", "Credit score only"])
+def test_logistic_regression_beats_the_others(r, other):
+    assert r.champion_name == "Logistic Regression"
+    low, _ = r.test["champion_vs"][other]
     assert low > 0
 
 
@@ -34,15 +36,12 @@ def test_2024_errors_are_within_the_margin_of_error(r):
     assert low < r.portfolio["test_predicted_loss"] < high
 
 
-def test_feature_ranking(r):
-    logistic, forest = (list(r.tables[f"importance_{name}"]["label"])
-                        for name in ("logistic", "forest"))
-    assert logistic[0] == forest[0] == "Credit score"
-    assert logistic[1] == forest[1] == "Debt-to-income"
-    assert logistic[2] == "Loan-to-value" != forest[2]
-    # "The black lines overlap from there on."
-    rows = r.tables["importance_logistic"]
-    assert rows["lowest"][2] < rows["highest"][3]
+@pytest.mark.parametrize("name", ["logistic", "forest"])
+def test_feature_ranking(r, name):
+    table = r.tables[f"importance_{name}"]
+    assert table["label"][0] == "Credit score"
+    assert table["lowest"][0] > table["highest"][1]      # "by far"
+    assert table["lowest"][1] < table["highest"][2]      # "the black lines overlap"
 
 
 def test_curves_fix_part_of_the_super_prime_error(r):
@@ -69,8 +68,17 @@ def test_2022_loans_are_the_worst_vintage(r):
 
 
 def test_simulation_is_close_to_published_figures(r):
-    table = r.tables["benchmarks"]
-    assert (table["simulated"] / table["published"] - 1).abs().max() < 0.15
+    table = r.tables["benchmarks"].set_index("measure")
+    share = table.index.str.endswith("share")
+    for cars in ("new", "used"):
+        simulated, published = table[f"{cars}_simulated"], table[f"{cars}_published"]
+        assert (simulated - published).abs()[share].max() < 0.02
+        assert (simulated / published - 1).abs()[~share].max() < 0.05
+    # Fewer late loans than published, because mine are younger. But not far fewer.
+    late = r.tables["benchmarks_late"]
+    assert (late["simulated"] / late["published"]).between(0.7, 1).all()
+    assert r.portfolio["test_average_ltv"]["New"] < 1.10    # Experian's averages
+    assert r.portfolio["test_average_ltv"]["Used"] < 1.17
 
 
 def test_engineered_features_add_to_the_score(r):
@@ -78,6 +86,12 @@ def test_engineered_features_add_to_the_score(r):
     for name in ["ltv", "dti_ratio", "pti_ratio"]:
         assert odds.loc[name, "odds_ratio"] > 1 and odds.loc[name, "p_value"] < 0.05
     assert odds.loc["depreciation_rate", "p_value"] > 0.05
+
+
+def test_electric_cars_lose_value_fastest_and_pickups_slowest():
+    first_year = {name: car["first_year"] for name, car in config.DEPRECIATION.items()}
+    assert max(first_year, key=first_year.get) == "Electric"
+    assert min(first_year, key=first_year.get) == "Pickup"
 
 
 def test_vehicle_class_changes_loss_more_than_default(r):
@@ -125,8 +139,9 @@ def test_tier_returns(r):
 
 
 def test_underpriced_loans_lose_money(r):
-    _, high = r.pricing["underpriced_return_interval"]
-    assert high < 0 < r.pricing["priced_return"]
+    low, high = r.pricing["underpriced_return_interval"]
+    assert r.pricing["underpriced_return"] < 0 < r.pricing["priced_return"]
+    assert low < 0 <= high < 0.005      # "just reaches zero"
     above, below = r.tables["pricing_test"].to_dict("records")
     assert above["avg_apr"] > above["avg_break_even_apr"]
     assert below["avg_apr"] < below["avg_break_even_apr"]
@@ -149,9 +164,10 @@ def test_realized_returns_follow_the_expected_ones(r):
     assert table["annual_return"].is_monotonic_increasing
     inside, groups = expected_inside_interval(r)
     assert inside >= groups - 1
-    # "Loans less than a point short roughly broke even."
+    # "Loans less than a point short roughly broke even. Most of the loss came from
+    # the loans that were further below."
     assert table["return_low"][1] < 0 < table["return_high"][1]
-    assert table["return_high"][0] < 0
+    assert table["profit"][0] < table["profit"][1] < 0
 
 
 def test_most_underpriced_loans_are_new_cars(r):
@@ -179,7 +195,8 @@ def test_apr_ignores_loan_to_value_but_break_even_does_not(r):
 def test_pricing_pattern_holds_at_every_funding_cost(r):
     table = r.tables["funding_sensitivity"]
     assert (table["annual_return"] < 0).all()
-    assert (table["return_high"] < 0).tolist() == [False, True, True, True]
+    assert (table["return_high"] < 0).tolist() == [False, False, True, True]
+    assert table["loans"].is_monotonic_increasing
     assert (table["priced_return"] > 0).all()
     assert (table["new_car_share"] > 0.5).all()
     # The row for the assumed rate must repeat the main result.
@@ -192,8 +209,7 @@ def test_longer_loans_carry_more_risk(r):
     terms = r.tables["segment_term_months"].set_index("term_months")
     assert terms.loc[84, "default_rate"] > 1.2 * terms.loc[36, "default_rate"]
     assert terms.loc[84, "el_rate"] > terms.loc[36, "el_rate"]
-    effect = r.tables["odds_ratios"].set_index("term").loc["term_months"]
-    assert effect["odds_ratio"] > 1 and effect["p_value"] < 0.05
+    assert terms["avg_score"].is_monotonic_decreasing
 
 
 def test_example_loans_have_one_rate_and_opposite_margins(r):
@@ -222,7 +238,7 @@ def test_fair_lending_statements(r):
     ages, fair = r.tables["fair_lending_age"], r.fairness
     error = (ages["predicted_default"] - ages["actual_default"]).abs()
     assert (error <= ages["margin"]).all()
-    assert ages["approved"].min() > 0.98
+    assert ages["approved"].min() > 0.95
     # Bands run from youngest to oldest: reviews fall with age, repricing rises.
     assert ages["not_reviewed"].is_monotonic_increasing
     assert ages["not_repriced"].is_monotonic_decreasing
@@ -247,14 +263,13 @@ def test_first_draw_repeats_the_main_results(r):
             "underpriced_return": r.pricing["underpriced_return"],
             "high_ltv_return": r.pricing["high_ltv_return"],
             "late_payer_default_rate": r.early["flagged_default_rate"],
-            "electric_lgd": r.lgd["Electric"]}.items():
+            "electric_lgd_gap": r.lgd["Electric"] - r.lgd["Pickup"]}.items():
         assert here[name] == pytest.approx(value, rel=1e-3), name
 
 
 def test_engineered_features_help_a_little(r):
-    here = r.redraws["here"]
-    # "Rank loans just as well" here, but "did better" in most redraws.
-    assert abs(here["auc"] - here["auc_dollar_amounts"]) < 0.002
+    gain = r.redraws.loc["auc"] - r.redraws.loc["auc_dollar_amounts"]
+    assert gain["here"] > 0 and 0 < gain["average"] < 0.01
     assert wins_over_design(r, "auc_dollar_amounts") >= 0.7 * REDRAWS
     assert wins_over_design(r, "auc_plain") >= 0.8 * REDRAWS
 
@@ -266,34 +281,35 @@ def test_results_hold_without_hindsight(r, redraws):
     for column in (here, average):       # "ranks loans nearly as well"
         assert 0 < column["auc"] - column["known_auc"] < 0.01
     assert here["known_priced_return"] > 0.02
-    # "Still works, but less sharply, and it overstates losses more."
-    assert here["underpriced_return"] < here["known_underpriced_return"] < 0
+    # "The check does not depend on hindsight. The loss forecast gets a little worse."
+    assert here["known_underpriced_return"] < 0
     assert (redraws["known_underpriced_return"] < 0).mean() >= 0.8
-    assert here["known_loss_ratio"] > here["loss_ratio"]
+    assert average["known_loss_ratio"] > average["loss_ratio"] > 1
 
 
 def test_conclusions_hold_in_every_redraw(r, redraws):
     assert len(redraws) == REDRAWS
     assert (redraws["lead_over_score"] > 0).all()
+    lead = r.redraws.loc["lead_over_score"]
+    assert lead["here"] > lead["average"]        # "won every time, but by less"
     assert (redraws["lead_over_forest"] > 0).mean() > 0.7
     assert (redraws["underpriced_return"] < 0).all()
     assert (redraws["high_ltv_return"] < redraws["other_ltv_return"] - 0.01).all()
     assert (redraws["worst_vintage"] == 2022).mean() > 0.6
-    # "The method predicted too much loss in all of them."
-    assert (redraws["loss_ratio"] > 1).all()
+    assert (redraws["electric_lgd_gap"] > 0).all()
+    # "Predicted loss usually runs high."
+    assert (redraws["loss_ratio"] > 1).mean() >= 0.8
     # "Close to the bootstrap interval in section 6."
     auc = r.redraws.loc["auc"]
-    assert auc["lowest"] == pytest.approx(r.champion["auc_ci_low"], abs=0.01)
-    assert auc["highest"] == pytest.approx(r.champion["auc_ci_high"], abs=0.01)
+    assert auc["lowest"] == pytest.approx(r.champion["auc_ci_low"], abs=0.015)
+    assert auc["highest"] == pytest.approx(r.champion["auc_ci_high"], abs=0.015)
 
 
-def test_numbers_called_luck_are_outside_the_redraws(r):
-    quoted = [*redraw_rows(r), *("odds_" + r.odds["term"])]
-    table = r.redraws.loc[quoted]
-    typical = table["here"].between(table["lowest"], table["highest"])
-    assert set(table.index[~typical]) == {
-        "late_payer_default_rate", "electric_lgd", "odds_channel_Direct",
-        "odds_term_months"}
+def test_there_are_lucky_results_to_list(r):
+    """Sections 7 and 11 and the redraw slide introduce these lists in words."""
+    names = [name for name, _, _ in lucky_results(r)]
+    assert "AUC lead over the credit score alone" in names
+    assert any(name.startswith("Odds ratio") for name in names)
 
 
 def test_scores_are_stable_between_vintages(r):

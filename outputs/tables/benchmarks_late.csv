@@ -1,0 +1,5 @@
+measure,simulated,published
+30 days late in a typical month,0.0239135,0.0317
+60 days late in a typical month,0.00728326,0.0099
+"Reaching 90+ days late, per year",0.028887,0.0296
+"Ever 60+ days late, credit score up to 620",0.239791,0.27

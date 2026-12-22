@@ -57,7 +57,7 @@ def one_draw(seed, logistic, forest):
     high_ltv = loans["ltv"] > LTV_BINS[-2]
     paid_late = ((test["open_after_early_window"] == 1)
                  & (test["early_late_months"] > 0))
-    electric = loans["vehicle_class"] == "Electric"
+    lgd = loans.groupby("vehicle_class")["lgd"].mean()
     plain = [c for c in NUMERIC_FEATURES if c not in ENGINEERED_FEATURES]
     return {
         "seed": seed,
@@ -73,7 +73,7 @@ def one_draw(seed, logistic, forest):
         "high_ltv_return": annual_return(loans[high_ltv]),
         "other_ltv_return": annual_return(loans[~high_ltv]),
         "late_payer_default_rate": test.loc[paid_late, TARGET].mean(),
-        "electric_lgd": loans.loc[electric, "lgd"].mean(),
+        "electric_lgd_gap": lgd["Electric"] - lgd["Pickup"],
         "worst_vintage": loans.groupby("vintage")[TARGET].mean().idxmax(),
         "auc_plain": auc_with_inputs(plain, logistic, train, test),
         "auc_dollar_amounts": auc_with_inputs(plain + DOLLAR_AMOUNTS, logistic,

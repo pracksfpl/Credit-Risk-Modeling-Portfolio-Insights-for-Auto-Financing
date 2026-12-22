@@ -11,8 +11,8 @@ Five tables are written to data/raw/:
 The data is simulated, not real. The idea is to build in the relationships a
 lender would expect (weak credit, stretched budgets, negative equity and income
 shocks all raise delinquency) with enough randomness that no model can be
-close to perfect. Loan sizes, rates, credit mix and default rates were tuned to
-published US figures; src/benchmarks.py shows the comparison.
+close to perfect. Credit mix, loan sizes, rates, terms and late payments were
+tuned to published US figures; src/benchmarks.py shows the comparison.
 """
 
 import numpy as np
@@ -21,8 +21,12 @@ from scipy import stats
 
 from src import config, finance
 
-# Average APR by credit tier, (new car, used car). Published by Experian for the
-# second quarter of 2024 (reference 4 in the report).
+# Share of auto loans at or below each credit score. The middle four cutoffs are
+# the usual tier limits (Experian, fourth quarter of 2024).
+SCORE_CUTOFFS = [400, 500, 600, 660, 780, 850]
+SHARE_BELOW = [0, 0.020, 0.158, 0.316, 0.685, 1]
+
+# Average APR by credit tier, (new car, used car). Experian, second quarter of 2024.
 APR_TABLE = {
     "Deep Subprime": (0.1577, 0.2155),
     "Subprime":      (0.1318, 0.1886),
@@ -35,7 +39,7 @@ TERM_RATE_SHIFT = {36: -0.004, 48: -0.003, 60: -0.002, 72: 0.002, 84: 0.007}
 # Market conditions differ by origination year. Used cars cost more than the
 # depreciation guide says, most of all in 2022.
 VINTAGE_RATE_SHIFT = {2022: -0.014, 2023: -0.001, 2024: 0.0}
-VINTAGE_USED_PREMIUM = {2022: 0.22, 2023: 0.14, 2024: 0.10}
+VINTAGE_USED_PREMIUM = {2022: 0.27, 2023: 0.19, 2024: 0.15}
 VINTAGE_RISK_SHIFT = {2022: 0.12, 2023: 0.05, 2024: 0.0}
 
 # Underwriting limits, as shares of gross monthly income.
@@ -89,13 +93,12 @@ def make_borrowers(n, rng):
     max_history = np.maximum(age - 18, 0.5)
     history = np.round(max_history * rng.beta(4, 2.2, n), 1)
 
-    # Credit score: left-skewed like real bureau scores, and correlated with
-    # income and length of credit history.
+    # Credit scores follow the published mix. Borrowers with more income and a
+    # longer credit history tend to rank higher.
     latent = (0.40 * income_noise / 0.40 + 0.35 * (history - 16) / 11
               + rng.normal(0, 0.80, n))
-    pct = stats.norm.cdf((latent - latent.mean()) / latent.std())
-    score = 850 - stats.gamma.ppf(1 - pct, a=2.9, scale=52)
-    score = np.round(np.clip(score, 350, 850))
+    rank = stats.norm.cdf((latent - latent.mean()) / latent.std())
+    score = np.round(np.interp(rank, SHARE_BELOW, SCORE_CUTOFFS))
 
     weakness = (700 - score) / 80   # positive for weaker credit
     delinq = rng.poisson(np.clip(0.18 * np.exp(1.1 * weakness), 0, 3.0))
@@ -153,7 +156,7 @@ def choose_vehicles(borrowers, payment_cap, year, rng):
                                   base_share * np.exp(np.outer(rich, tilt)), rng)
 
     # Buyers limited to under about $500 a month shop for used cars.
-    p_new = sigmoid(-0.35 + 0.008 * (score - 705) + 0.5 * rich)
+    p_new = sigmoid(-0.70 + 0.0062 * (score - 705) + 0.5 * rich)
     is_new = (rng.random(n) < p_new) & (payment_cap > 500)
     used_age = np.clip(1 + rng.gamma(2.0, 1.4, n), 1, 12)
     age_years = np.where(is_new, 0.0, np.round(used_age))
@@ -184,7 +187,7 @@ def choose_terms(borrowers, vehicles, year, rng):
     tier = score_to_tier(borrowers["credit_score"].to_numpy())
     score = borrowers["credit_score"].fillna(640).to_numpy()
 
-    down_mean = np.clip(0.10 + 0.0005 * (score - 700) + 0.02 * wealth(borrowers),
+    down_mean = np.clip(0.085 + 0.0008 * (score - 700) + 0.02 * wealth(borrowers),
                         0.03, 0.35)
     down_share = rng.beta(down_mean * 9, (1 - down_mean) * 9)
     down_share = np.where(rng.random(n) < 0.09, 0.0, down_share)
@@ -193,9 +196,11 @@ def choose_terms(borrowers, vehicles, year, rng):
     amount = (vehicles["market_value"].to_numpy()
               * (1.08 - down_share + rolled))   # 8% taxes and fees
 
-    # Larger loans and weaker credit lean toward longer terms.
-    stretch = np.clip((amount - 30_000) / 15_000, -1.5, 2) + (score < 660) * 0.4
-    term_share = np.array([0.07, 0.13, 0.30, 0.37, 0.13])
+    # Loans that are large next to income lean toward longer terms. Borrowers with
+    # top scores choose shorter ones.
+    size = amount / borrowers["annual_income"].to_numpy()
+    stretch = np.clip(1.5 * (size - 0.45), -0.45, 0.6) - (score > 780)
+    term_share = np.array([0.02, 0.07, 0.19, 0.44, 0.28])
     term = pick_weighted([36, 48, 60, 72, 84], term_share * np.exp(
         np.outer(stretch, [-0.9, -0.5, 0.0, 0.35, 0.6])), rng)
     # Loans on cars 8 or more years old are limited to 60 months.
@@ -358,10 +363,10 @@ def simulate_payments(borrowers, vehicles, loans, rng):
         underwater = np.clip(scheduled / value - 1, 0, 0.5)
 
         seasoning = -1.1 * np.exp(-month / 4) - 0.012 * max(month - 15, 0)
-        p_miss = sigmoid(-5.36 + 0.62 * z + lookup(year, VINTAGE_RISK_SHIFT)
+        p_miss = sigmoid(-4.55 + 0.62 * z + lookup(year, VINTAGE_RISK_SHIFT)
                          + seasoning + 1.9 * shocked + 0.5 * underwater)
-        p_roll_30 = sigmoid(-0.90 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
-        p_roll_60 = sigmoid(-0.30 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
+        p_roll_30 = sigmoid(-2.15 + 0.22 * z + 1.2 * underwater + 0.9 * shocked)
+        p_roll_60 = sigmoid(-1.00 + 0.18 * z + 1.2 * underwater + 0.7 * shocked)
         new = next_state(state, p_miss, p_roll_30, p_roll_60, rng)
 
         # Borrowers who are current sometimes pay off the whole loan early.

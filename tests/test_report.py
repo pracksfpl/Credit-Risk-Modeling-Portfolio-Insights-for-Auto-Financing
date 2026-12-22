@@ -5,7 +5,7 @@ import re
 import pytest
 
 from src import config
-from src.report import CAPTIONS, build_markdown
+from src.report import CAPTIONS, REFERENCES, build_markdown
 from src.results import load_results, money, pct
 
 REPORT = config.REPORT_DIR / "technical_report.md"
@@ -29,6 +29,12 @@ def test_figures_are_numbered_in_reading_order():
     text = REPORT.read_text(encoding="utf-8")
     numbers = [int(n) for n in re.findall(r"^!\[Figure (\d+)\.", text, re.MULTILINE)]
     assert numbers == list(range(1, len(CAPTIONS) + 1))
+
+
+def test_sources_are_numbered_in_the_order_they_are_cited():
+    text = REPORT.read_text(encoding="utf-8").split("## References")[0]
+    cited = [int(n) for n in re.findall(r"\[(\d+)\]", text)]
+    assert list(dict.fromkeys(cited)) == list(range(1, len(REFERENCES) + 1))
 
 
 def test_report_figures_exist():

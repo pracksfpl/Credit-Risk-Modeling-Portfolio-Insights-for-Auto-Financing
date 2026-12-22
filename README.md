@@ -16,19 +16,19 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 | Model (tested on 2024 loans) | AUC | KS | Brier |
 |---|---|---|---|
-| **Logistic Regression** | 0.777 | 0.434 | 0.0556 |
-| Random Forest | 0.774 | 0.440 | 0.0560 |
-| Credit score only | 0.761 | 0.403 | 0.0562 |
+| **Logistic Regression** | 0.813 | 0.494 | 0.0495 |
+| Random Forest | 0.802 | 0.476 | 0.0498 |
+| Credit score only | 0.777 | 0.451 | 0.0513 |
 
 - **Strongest predictors:** credit score, debt-to-income and loan-to-value.
-- **Ranking power:** the riskiest 20% of loans hold 57% of defaults.
-- **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year (95% interval -1.3% to -0.1%), against +3.1% for the rest. 84% of them were for new cars.
-- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned +0.2% a year, against +2.2% for all others.
-- **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
-- **Stress test:** a repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices lifts expected loss from $12.1M to $18.5M.
-- **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.798 on loans still open.
-- **Luck check:** the pricing results held in all 20 new random portfolios I simulated. A few smaller numbers were partly luck; section 11 of the report lists them.
-- **Look-ahead check:** with only what a lender knew in January 2024, the underpriced loans still returned -0.4% a year.
+- **Ranking power:** the riskiest 20% of loans hold 62% of defaults.
+- **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.4% a year (95% interval -1.0% to +0.0%), against +3.6% for the rest. 85% of them were for new cars.
+- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned +0.4% a year, against +2.7% for all others.
+- **Concentration:** subprime tiers are 12.1% of dollars lent and 41.6% of expected loss.
+- **Stress test:** a repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices lifts expected loss from $11.0M to $16.8M.
+- **Early warning:** adding six months of payment history lifts AUC from 0.816 to 0.828 on loans still open.
+- **Luck check:** the pricing results held in all 20 new random portfolios I simulated. The model beat the credit score in all of them too, but by less than here (0.019 against 0.036 AUC).
+- **Look-ahead check:** with only what a lender knew in January 2024, the underpriced loans still returned -0.5% a year.
 
 <!-- results:end -->
 
@@ -73,6 +73,10 @@ Python 3.12; another operating system may differ in the last decimals.
 | Power BI project, checked and previewed without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py`, `src/dashboard_preview.py` | `dashboard/`, `outputs/figures/` |
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |
 
+**Where to start reading:** the analysis is in `src/features.py`, `src/train.py`,
+`src/evaluate.py` and `src/portfolio.py`, about 1,150 lines in all. Most of the other
+code simulates the loans or writes the report, slides and dashboard.
+
 `data/` and `models/` are not committed; the pipeline recreates them.
 Assumptions such as funding cost, depreciation rates and the stress scenario are
 in [`src/config.py`](src/config.py). Column definitions are in the
@@ -92,8 +96,9 @@ in [`src/config.py`](src/config.py). Column definitions are in the
   training-vintage defaults.
 - **Pricing:** a loan's break-even APR covers funding, servicing, booking cost and
   expected loss. Loans priced below it are flagged.
-- **Realism:** average loan size, payment, APR, prime share and delinquency for
-  2024 are compared with Experian and New York Fed figures in the report.
+- **Realism:** loan size, payment, APR, term, credit tiers and late payments of the
+  2024 loans are compared with published figures from Experian, the New York Fed and
+  the CFPB in the report.
 
 ## Power BI dashboard
 

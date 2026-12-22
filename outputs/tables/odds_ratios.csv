@@ -1,29 +1,29 @@
 term,label,odds_ratio,ci_low,ci_high,p_value
-employment_type_Gig/Contract,Gig/Contract (vs. Salaried),1.76578,1.25858,2.47737,0.000997687
-credit_score_missing,No credit score on file,1.62593,0.760215,3.47749,0.210145
-ltv,Loan-to-value,1.47501,1.25486,1.7338,2.44549e-06
-vehicle_class_Luxury,Luxury (vs. SUV),1.43318,0.867437,2.3679,0.160068
-dti_ratio,Debt-to-income,1.31545,1.18749,1.4572,1.51246e-07
-employment_type_Hourly,Hourly (vs. Salaried),1.31518,1.07643,1.60689,0.0073513
-employment_type_Self-Employed,Self-Employed (vs. Salaried),1.31223,1.00309,1.71664,0.0474249
-term_months,Loan term,1.212,1.04672,1.40336,0.0101569
-pti_ratio,Payment-to-income,1.15073,1.0249,1.292,0.0174858
-condition_New,New (vs. Used),1.14516,0.602983,2.17484,0.678738
-vehicle_class_Sedan,Sedan (vs. SUV),1.13436,0.860055,1.49616,0.372079
-revolving_utilization,Card utilization,1.11601,1.00654,1.23738,0.0371914
-home_ownership_Own,Own (vs. Mortgage),1.08887,0.84439,1.40415,0.51165
-vehicle_class_Electric,Electric (vs. SUV),1.0851,0.44466,2.64796,0.857599
-num_delinquencies_2y,"Delinquencies, last 2 years",1.05618,0.984964,1.13255,0.124881
-recent_inquiries,Recent credit inquiries,1.03937,0.963896,1.12075,0.315405
-vehicle_class_Compact,Compact (vs. SUV),1.03547,0.783991,1.36761,0.806032
-num_open_accounts,Open accounts,1.02178,0.938111,1.11292,0.621049
-vehicle_age_years,Vehicle age,1.01604,0.885798,1.16542,0.820187
-log_income,Annual income (log),0.997919,0.880253,1.13131,0.974037
-home_ownership_Rent,Rent (vs. Mortgage),0.989538,0.824423,1.18772,0.910102
-employment_length_years,Years at job,0.964974,0.883459,1.05401,0.428486
-depreciation_rate,Depreciation rate,0.938899,0.608971,1.44758,0.775322
-months_underwater,Months underwater,0.916959,0.761103,1.10473,0.36173
-employment_type_Retired,Retired (vs. Salaried),0.855648,0.558698,1.31043,0.473475
-vehicle_class_Pickup,Pickup (vs. SUV),0.810168,0.530354,1.23761,0.33015
-channel_Direct,Direct (vs. Dealer),0.682158,0.553481,0.840752,0.000335329
-credit_score,Credit score,0.589814,0.516524,0.673503,6.25992e-15
+credit_score_missing,No credit score on file,2.87701,1.41962,5.83056,0.0033657
+vehicle_class_Luxury,Luxury (vs. SUV),2.53163,1.52857,4.1929,0.000308113
+employment_type_Gig/Contract,Gig/Contract (vs. Salaried),2.17817,1.52653,3.10798,1.76972e-05
+vehicle_class_Electric,Electric (vs. SUV),1.91862,0.780638,4.7155,0.155546
+employment_type_Hourly,Hourly (vs. Salaried),1.66378,1.35215,2.04724,1.50164e-06
+employment_type_Self-Employed,Self-Employed (vs. Salaried),1.49735,1.12707,1.98928,0.00534851
+ltv,Loan-to-value,1.46026,1.21036,1.76174,7.69655e-05
+condition_New,New (vs. Used),1.34221,0.667089,2.7006,0.409325
+dti_ratio,Debt-to-income,1.31872,1.17427,1.48093,2.95516e-06
+vehicle_class_Compact,Compact (vs. SUV),1.31349,0.985707,1.75027,0.0626485
+pti_ratio,Payment-to-income,1.20649,1.07063,1.35958,0.00207219
+home_ownership_Own,Own (vs. Mortgage),1.20276,0.915964,1.57936,0.184053
+term_months,Loan term,1.14544,0.96343,1.36185,0.124047
+vehicle_class_Sedan,Sedan (vs. SUV),1.11093,0.817954,1.50883,0.500652
+num_delinquencies_2y,"Delinquencies, last 2 years",1.10446,1.02803,1.18657,0.00661562
+revolving_utilization,Card utilization,1.08873,0.972531,1.21881,0.139874
+home_ownership_Rent,Rent (vs. Mortgage),1.0643,0.876202,1.29278,0.529969
+log_income,Annual income (log),1.04015,0.912877,1.18517,0.554424
+vehicle_age_years,Vehicle age,1.02971,0.89722,1.18177,0.676935
+recent_inquiries,Recent credit inquiries,0.98788,0.913232,1.06863,0.760981
+num_open_accounts,Open accounts,0.986812,0.901527,1.08016,0.773449
+employment_length_years,Years at job,0.969567,0.883735,1.06374,0.513441
+months_underwater,Months underwater,0.955775,0.765075,1.19401,0.690366
+employment_type_Retired,Retired (vs. Salaried),0.948903,0.567621,1.5863,0.841441
+channel_Direct,Direct (vs. Dealer),0.941831,0.76969,1.15247,0.560604
+vehicle_class_Pickup,Pickup (vs. SUV),0.930573,0.589317,1.46944,0.757544
+depreciation_rate,Depreciation rate,0.847623,0.539998,1.3305,0.472356
+credit_score,Credit score,0.479022,0.405209,0.566282,6.68036e-18

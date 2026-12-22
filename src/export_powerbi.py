@@ -30,7 +30,7 @@ SCHEMA = "https://developer.microsoft.com/json-schemas/fabric/"
 THEME = "CY24SU10"
 # Cell shading: color -> value it stands for (None = lowest or highest in the table)
 BLUES = {"#f2f8fe": None, "#84b9f3": None}
-RED_TO_BLUE = {"#ec8f8f": -0.05, "#ffffff": 0, "#84b9f3": 0.05}
+RED_TO_BLUE = {"#ec8f8f": -0.05, "#ffffff": 0, "#84b9f3": 0.10}
 
 # column name -> (TMDL type, Power Query type)
 COLUMNS = {

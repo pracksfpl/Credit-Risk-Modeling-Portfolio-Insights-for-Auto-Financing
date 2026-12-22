@@ -17,6 +17,7 @@ def results_block(r):
     p, pr = r.portfolio, r.pricing
     drivers = join_words(x.lower() for x in r.importance["label"].head(3))
     low, high = pr["underpriced_return_interval"]
+    lead = r.redraws.loc["lead_over_score"]
     bullets = [
         f"- **Strongest predictors:** {drivers}.",
         f"- **Ranking power:** the riskiest 20% of loans hold "
@@ -41,8 +42,8 @@ def results_block(r):
         f"from {r.early['origination']['auc']:.3f} to "
         f"{r.early['early']['auc']:.3f} on loans still open.",
         f"- **Luck check:** the pricing results held in all {REDRAWS} new random "
-        f"portfolios I simulated. A few smaller numbers were partly luck; section 11 "
-        f"of the report lists them.",
+        f"portfolios I simulated. The model beat the credit score in all of them too, "
+        f"but by less than here ({lead['average']:.3f} against {lead['here']:.3f} AUC).",
         f"- **Look-ahead check:** with only what a lender knew in January 2024, the "
         f"underpriced loans still returned "
         f"{signed_pct(r.redraws.loc['known_underpriced_return', 'here'])} a year.",

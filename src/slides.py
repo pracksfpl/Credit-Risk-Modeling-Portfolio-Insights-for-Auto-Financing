@@ -21,8 +21,8 @@ from sklearn.metrics import roc_curve
 from src import config
 from src.features import NUMERIC_FEATURES, TARGET
 from src.office import make_reproducible
-from src.results import (MIN_LOANS, benchmark_rows, count, gap_is_meaningful,
-                         join_words, load_results, money, pct, redraw_rows,
+from src.results import (MIN_LOANS, benchmark_rows, count, join_words,
+                         late_payment_rows, load_results, money, pct, redraw_rows,
                          signed_pct, wins_over_design)
 from src.robustness import REDRAWS
 from src.utils import load_processed
@@ -273,9 +273,11 @@ def summary_slide(deck, r):
     slide = new_slide(
         deck, "The model finds risk that a credit score alone misses",
         "Three takeaways. The rest of the talk backs up each one.")
+    lead = r.redraws.loc["lead_over_score", "average"]
     add_stat(slide, (0.6, 1.9, 3.85, 3.3), f"{r.champion['auc']:.3f}",
              f"Test AUC on 2024 loans, against {r.benchmark['auc']:.3f} using "
-             "the credit score alone")
+             f"the credit score alone (average lead in {REDRAWS} new portfolios: "
+             f"{lead:.3f})")
     add_stat(slide, (4.74, 1.9, 3.85, 3.3),
              pct(r.test["top_two_decile_capture"], 0),
              "of all defaults sit in the riskiest 20% of loans")
@@ -348,7 +350,7 @@ def tier_slide(deck, r):
                         "thin credit file.")
 
 
-def shade(value, top=0.6):
+def shade(value, top=0.4):
     """Blue ramp for heat tables, with readable text. Blank cells stay white."""
     if pd.isna(value):
         return WHITE, MUTED
@@ -385,13 +387,14 @@ def within_tier_slide(deck, r):
 
 
 def model_slide(deck, r):
-    champion, other = r.champion_name.capitalize(), r.other_name.lower()
-    title = (f"{champion} beats the {other}" if gap_is_meaningful(r, r.other_name)
-             else f"{champion} matches the {other} and beats score alone")
+    lead = r.redraws.loc["lead_over_score"]
     slide = new_slide(
-        deck, title,
-        "AUC: chance the model ranks a random defaulter above a random payer. "
-        "Explain why the simpler model is preferred when they tie.")
+        deck, "Logistic regression beats the random forest and the credit score",
+        "AUC: chance the model ranks a random defaulter above a random payer. The "
+        f"model beat the credit score in all {REDRAWS} new random portfolios too, but "
+        f"by less: {lead['average']:.3f} on average, against {lead['here']:.3f} here. "
+        "If asked why the forest lost: I simulated risk mostly as a sum of separate "
+        "effects, which suits a logistic regression.")
     predictions = load_processed("test_predictions")
     add_roc_chart(slide, (0.5, 1.65, 6.6, 5.2), predictions,
                   list(r.test["models"]), r)
@@ -551,9 +554,9 @@ def pricing_slide(deck, r):
         (pct(pr["underpriced_share"], 0), {**big, "color": BLUE}),
         ("of 2024 loans are priced below break-even", {"size": 15, "space_after": 14}),
         (signed_pct(pr["underpriced_return"]), {**big, "color": DARK_ORANGE}),
-        (f"annual return on them (95% interval {signed_pct(low)} to "
-         f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for the rest",
-         {"size": 15, "space_after": 14}),
+        (f"annual return on them, against {signed_pct(pr['priced_return'])} for the "
+         f"rest. 95% interval {signed_pct(low)} to {signed_pct(high)}; below zero in "
+         f"all {REDRAWS} new portfolios", {"size": 15, "space_after": 14}),
         (pct(pr["new_share_of_underpriced"], 0), {**big, "color": BLUE}),
         ("of them are for new cars", {"size": 15}),
     ])
@@ -645,8 +648,8 @@ def robustness_slide(deck, r):
     slide = new_slide(
         deck, f"The pricing results hold in {REDRAWS} new random portfolios",
         "Everything so far came from one random portfolio, so I simulated more and "
-        "repeated the analysis. The conclusions hold. The late-payment default rate "
-        "was partly luck, and the model predicts too much loss every time because the "
+        "repeated the analysis. The conclusions hold. The lead over the credit score "
+        "was partly luck, and the model usually predicts too much loss because the "
         "2022-23 loans it learned from were riskier than 2024 loans.")
     rows = redraw_rows(r)
     shown = ["auc", "lead_over_score", "underpriced_return",
@@ -655,10 +658,11 @@ def robustness_slide(deck, r):
     add_table(slide, (0.6, 1.8, 12.1, 4.2),
               [["Result", "This project", f"Average of {REDRAWS}", "Lowest to highest"],
                *[rows[name] for name in shown]], [2.4, 1, 1, 1.3], size=16)
-    late = rows["late_payer_default_rate"][1]
+    _, here, average, _ = rows["lead_over_score"]
     add_text(slide, (0.6, 6.15, 12.1, 0.8), [
-        f"The {late} default rate after a late payment was partly luck. Predicted loss "
-        "runs high every time, because the model learned from riskier years."], size=16)
+        f"The {here} lead over the credit score was partly luck: {average} is a better "
+        "estimate. Predicted loss usually runs high, because the model learned from "
+        "riskier years."], size=16)
     add_footnote(slide, "New seeds, same settings. Returns are per year.")
 
 
@@ -706,7 +710,7 @@ def recommendation_slide(deck, r):
              f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
             ["Call borrowers at the first late payment",
              f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}, "
-             f"others at {pct(r.early['clean_default_rate'], 0)}"],
+             f"others at {pct(r.early['clean_default_rate'])}"],
             ["Hold capital for a downturn",
              f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
              "expected loss"],
@@ -730,8 +734,8 @@ def limits_slide(deck, r):
         "Every loan was approved, so declined applicants are unknown (reject "
         "inference)",
         "24-month window misses later defaults on long loans",
-        "The model learned from defaults not yet known in January 2024 (without them "
-        "the pricing result is weaker but still holds)",
+        "The model learned from defaults not yet known in January 2024 (the pricing "
+        "result also holds without them)",
         "Returns ignore the extra capital that risky loans require",
     ], size=17)
     add_text(slide, (6.9, 1.75, 5.8, 0.45), ["Next steps"], size=20, bold=True,
@@ -747,13 +751,17 @@ def limits_slide(deck, r):
 def benchmark_slide(deck, r):
     slide = new_slide(
         deck, "Appendix: the simulation is close to published market figures",
-        "Backup slide for the question 'how realistic is your data?' The last row "
-        "is rough: mine counts loans, the New York Fed measures balances.")
-    rows = [["2024 loans", "Simulated", "Published"],
-            *[row[:3] for row in benchmark_rows(r)]]
-    add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [2.2, 1, 1], size=16)
-    add_footnote(slide, "Published: Experian (Q3 2024) and New York Fed (Q4 2024). "
-                        "Links are in the report.")
+        "Backup slide for the question 'how realistic is your data?' Fewer of my loans "
+        "are late because they are at most two years old. The 90+ row is rough: mine "
+        "counts loans, the New York Fed measures balances. I did not tune to the last "
+        "row, so it is an independent check.")
+    rows = [["2024 loans", "New, simulated", "New, published", "Used, simulated",
+             "Used, published"], *benchmark_rows(r)]
+    add_table(slide, (0.6, 1.45, 12.1, 3.6), rows, [2, 1, 1, 1, 1], size=14)
+    rows = [["Late payments", "Simulated", "Published"], *late_payment_rows(r)]
+    add_table(slide, (0.6, 5.2, 12.1, 1.6), rows, [2, 2, 2], size=14)
+    add_footnote(slide, "Published: Experian (Q4 2024), New York Fed (90+ days), CFPB "
+                        "(last row: three years of 2014-16 loans; mine run two years).")
 
 
 def fairness_slide(deck, r):

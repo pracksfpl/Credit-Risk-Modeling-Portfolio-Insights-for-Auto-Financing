@@ -4,12 +4,13 @@ import io
 import json
 import shutil
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from src import config
-from src.dashboard_preview import measure
-from src.export_powerbi import MEASURES
+from src.dashboard_preview import measure, shades
+from src.export_powerbi import MEASURES, RED_TO_BLUE
 from src.results import MIN_LOANS
 from src.utils import load_metrics
 from src.validate_dashboard import embedded_csv, validate
@@ -101,3 +102,14 @@ def test_sorting_by_a_field_that_is_not_shown_is_reported(project_copy):
     edit_json(path, lambda c: c["visual"]["query"]["sortDefinition"]["sort"][0]
               ["field"].update(Measure={"Property": "Net Loss"}))
     assert any("does not show" in p for p in validate(project_copy))
+
+
+def test_only_losing_cells_are_shaded_red():
+    colors = shades(np.array([[-0.02, 0.0, 0.005, 0.08, np.nan]]), RED_TO_BLUE)
+    red, _, blue, _ = colors[0, 0]
+    assert red > blue
+    assert colors[0, 1][:3] == pytest.approx((1, 1, 1), abs=0.01)
+    for column in (2, 3):
+        red, _, blue, _ = colors[0, column]
+        assert blue > red
+    assert (0, 4) not in colors

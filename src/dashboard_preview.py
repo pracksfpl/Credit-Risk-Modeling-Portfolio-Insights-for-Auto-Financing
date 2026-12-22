@@ -166,10 +166,12 @@ def draw_table(ax, spec, loans):
 
 def shades(values, colors):
     """The color of each filled cell, blended the way the dashboard does it."""
-    low, *_, high = colors.values()
-    if low is None:
-        low, high = np.nanmin(values), np.nanmax(values)
-    blend = LinearSegmentedColormap.from_list("cells", list(colors))
+    stops = list(colors.values())
+    if stops[0] is None:
+        stops = [np.nanmin(values), np.nanmax(values)]
+    low, high = stops[0], stops[-1]
+    positions = [(stop - low) / (high - low) for stop in stops]
+    blend = LinearSegmentedColormap.from_list("cells", list(zip(positions, colors)))
     return {place: blend((value - low) / (high - low))
             for place, value in np.ndenumerate(values) if not np.isnan(value)}
 
