@@ -1,0 +1,624 @@
+"""Build the presentation (presentation/auto_loan_credit_risk.pptx).
+
+Charts are native PowerPoint charts, so they can be edited in PowerPoint. All
+numbers come from the same result files as the report.
+"""
+
+import datetime
+
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData, XyChartData
+from pptx.dml.color import RGBColor
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches, Pt
+from sklearn.metrics import roc_curve
+
+from src import config
+from src.office import make_reproducible
+from src.results import count, gap_is_meaningful, load_results, money, pct, signed_pct
+from src.utils import load_processed
+
+OUTPUT_NAME = "auto_loan_credit_risk.pptx"
+
+NAVY = RGBColor(0x0E, 0x2A, 0x4F)
+BLUE = RGBColor(0x25, 0x7D, 0xE0)
+ORANGE = RGBColor(0xF4, 0x72, 0x30)
+AQUA = RGBColor(0x00, 0xB8, 0x94)
+INK = RGBColor(0x19, 0x19, 0x19)
+MUTED = RGBColor(0x66, 0x66, 0x66)
+WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+PALE = RGBColor(0xF1, 0xF5, 0xFB)
+GRID = RGBColor(0xE7, 0xE7, 0xE7)
+FONT = "Calibri"
+
+
+# ---------------------------------------------------------------------------
+# Building blocks. Boxes are (left, top, width, height) in inches.
+# ---------------------------------------------------------------------------
+def inches(box):
+    return [Inches(v) for v in box]
+
+
+def write(frame, lines, size=18, color=INK, bold=False, align=PP_ALIGN.LEFT,
+          space_after=8):
+    """Fill a text frame. A line is a string or (string, {overrides})."""
+    frame.word_wrap = True
+    for i, line in enumerate(lines):
+        text, style = line if isinstance(line, tuple) else (line, {})
+        paragraph = frame.paragraphs[0] if i == 0 else frame.add_paragraph()
+        paragraph.alignment = style.get("align", align)
+        paragraph.space_after = Pt(style.get("space_after", space_after))
+        run = paragraph.add_run()
+        run.text = text
+        run.font.name = FONT
+        run.font.size = Pt(style.get("size", size))
+        run.font.bold = style.get("bold", bold)
+        run.font.color.rgb = style.get("color", color)
+
+
+def add_text(slide, box, lines, anchor=MSO_ANCHOR.TOP, **style):
+    frame = slide.shapes.add_textbox(*inches(box)).text_frame
+    frame.vertical_anchor = anchor
+    write(frame, lines, **style)
+    return frame
+
+
+def add_bullets(slide, box, items, size=18):
+    add_text(slide, box, [f"\u2022  {item}" for item in items], size=size,
+             space_after=12)
+
+
+def add_panel(slide, box, fill=PALE):
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *inches(box))
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = fill
+    shape.line.fill.background()
+    shape.shadow.inherit = False
+    return shape
+
+
+def add_stat(slide, box, value, caption, color=BLUE):
+    """A large headline number with a short explanation."""
+    left, top, width, height = box
+    add_panel(slide, box)
+    add_text(slide, (left + 0.15, top + 0.2, width - 0.3, 1.0), [value], size=48,
+             bold=True, color=color, align=PP_ALIGN.CENTER)
+    add_text(slide, (left + 0.25, top + 1.35, width - 0.5, height - 1.5),
+             [caption], size=16, color=INK, align=PP_ALIGN.CENTER)
+
+
+def new_slide(deck, title, notes):
+    slide = deck.slides.add_slide(deck.slide_layouts[5])   # "Title Only"
+    heading = slide.shapes.title
+    heading.left, heading.top, heading.width, heading.height = inches(
+        (0.6, 0.35, 12.1, 0.95))
+    heading.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
+    write(heading.text_frame, [title], size=28, bold=True, color=NAVY)
+    add_panel(slide, (0.62, 1.38, 1.1, 0.07), fill=BLUE)
+    add_text(slide, (12.0, 6.98, 0.9, 0.35), [str(len(deck.slides))], size=11,
+             color=MUTED, align=PP_ALIGN.RIGHT)
+    slide.notes_slide.notes_text_frame.text = notes
+    return slide
+
+
+def add_footnote(slide, text):
+    add_text(slide, (0.6, 6.98, 11.0, 0.35), [text], size=11, color=MUTED)
+
+
+def add_table(slide, box, rows, widths, size=14, fills=None, header_fill=NAVY):
+    """rows[0] is the header. `fills` maps (row, col) to a (fill, text) color."""
+    left, top, width, height = box
+    shape = slide.shapes.add_table(len(rows), len(rows[0]), *inches(box))
+    table = shape.table
+    for j, share in enumerate(widths):
+        table.columns[j].width = Inches(width * share / sum(widths))
+    for i, row in enumerate(rows):
+        table.rows[i].height = Inches(height / len(rows))
+        for j, value in enumerate(row):
+            cell = table.cell(i, j)
+            fill, ink = (header_fill, WHITE) if i == 0 else (
+                PALE if i % 2 == 0 else WHITE, INK)
+            if fills and (i, j) in fills:
+                fill, ink = fills[(i, j)]
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = fill
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_top = cell.margin_bottom = Inches(0.02)
+            cell.margin_left = cell.margin_right = Inches(0.08)
+            cell.text = ""
+            write(cell.text_frame, [str(value)], size=size, color=ink,
+                  bold=i == 0, space_after=0,
+                  align=PP_ALIGN.LEFT if j == 0 else PP_ALIGN.CENTER)
+
+
+def style_axes(chart, number_format, size=13):
+    chart.font.name = FONT
+    chart.font.size = Pt(size)
+    chart.font.color.rgb = INK
+    value_axis = chart.value_axis
+    value_axis.tick_labels.number_format = number_format
+    value_axis.tick_labels.number_format_is_linked = False
+    value_axis.major_gridlines.format.line.color.rgb = GRID
+    value_axis.format.line.fill.background()
+
+
+def add_bar_chart(slide, box, categories, series, colors=(BLUE, ORANGE),
+                  number_format="0%", label_format="0.0%", horizontal=False,
+                  labels=True):
+    data = CategoryChartData()
+    data.categories = categories
+    for name, values in series.items():
+        data.add_series(name, [float(v) for v in values])
+    kind = (XL_CHART_TYPE.BAR_CLUSTERED if horizontal
+            else XL_CHART_TYPE.COLUMN_CLUSTERED)
+    chart = slide.shapes.add_chart(kind, *inches(box), data).chart
+    style_axes(chart, number_format)
+    chart.has_title = False
+    chart.has_legend = len(series) > 1
+    if chart.has_legend:
+        chart.legend.position = XL_LEGEND_POSITION.TOP
+        chart.legend.include_in_layout = False
+    plot = chart.plots[0]
+    plot.gap_width = 60
+    plot.overlap = -5 if len(series) > 1 else 0
+    for item, color in zip(plot.series, colors):
+        item.format.fill.solid()
+        item.format.fill.fore_color.rgb = color
+        item.invert_if_negative = False
+    if labels:
+        plot.has_data_labels = True
+        plot.data_labels.number_format = label_format
+        plot.data_labels.number_format_is_linked = False
+        plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
+        plot.data_labels.font.size = Pt(12)
+        chart.value_axis.visible = False
+        chart.value_axis.has_major_gridlines = False
+    return chart
+
+
+def add_roc_chart(slide, box, predictions, names, results):
+    data = XyChartData()
+    for name in names:
+        false_pos, true_pos, _ = roc_curve(predictions["default"], predictions[name])
+        step = max(len(false_pos) // 90, 1)
+        points = list(zip(false_pos[::step], true_pos[::step])) + [(1.0, 1.0)]
+        series = data.add_series(
+            f"{name} ({results.test['models'][name]['auc']:.3f})")
+        for x, y in points:
+            series.add_data_point(round(float(x), 4), round(float(y), 4))
+    chance = data.add_series("Random guess")
+    chance.add_data_point(0, 0)
+    chance.add_data_point(1, 1)
+
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, *inches(box), data).chart
+    style_axes(chart, "0%", size=12)
+    chart.has_title = False
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+    chart.legend.include_in_layout = False
+    for axis, title in [(chart.category_axis, "False positive rate"),
+                        (chart.value_axis, "True positive rate")]:
+        axis.minimum_scale, axis.maximum_scale = 0, 1
+        axis.has_title = True
+        axis.axis_title.text_frame.text = title
+        axis.axis_title.text_frame.paragraphs[0].runs[0].font.size = Pt(12)
+    chart.category_axis.tick_labels.number_format = "0%"
+    chart.category_axis.tick_labels.number_format_is_linked = False
+    for series, color in zip(chart.plots[0].series, [BLUE, ORANGE, AQUA, MUTED]):
+        series.smooth = False
+        series.format.line.color.rgb = color
+        series.format.line.width = Pt(2.25 if color != MUTED else 1)
+
+
+# ---------------------------------------------------------------------------
+# Slides
+# ---------------------------------------------------------------------------
+def title_slide(deck, r):
+    slide = deck.slides.add_slide(deck.slide_layouts[6])   # blank
+    add_panel(slide, (0, 0, 13.333, 7.5), fill=NAVY)
+    add_panel(slide, (0.9, 4.15, 1.6, 0.08), fill=BLUE)
+    add_text(slide, (0.85, 1.5, 11.5, 2.5),
+             ["Credit Risk Modeling and Portfolio Insights for Auto Financing"],
+             size=40, bold=True, color=WHITE, anchor=MSO_ANCHOR.BOTTOM)
+    lines = [f"Predicting 24-month default on a simulated portfolio of "
+             f"{count(r.portfolio['loans'])} auto loans"]
+    if r.author:
+        lines.append(r.author)
+    add_text(slide, (0.85, 4.4, 11.5, 1.4), lines, size=20, color=WHITE)
+    slide.notes_slide.notes_text_frame.text = (
+        "Introduce the project: a default model for auto loans and what it says "
+        "about the portfolio. Say up front that the data is simulated.")
+
+
+def summary_slide(deck, r):
+    slide = new_slide(
+        deck, "The model finds risk that a credit score alone misses",
+        "Three takeaways. The rest of the talk backs up each one.")
+    add_stat(slide, (0.6, 1.9, 3.85, 3.3), f"{r.champion['auc']:.3f}",
+             f"Test AUC on 2024 loans, against {r.benchmark['auc']:.3f} using "
+             "the credit score alone")
+    add_stat(slide, (4.74, 1.9, 3.85, 3.3),
+             pct(r.test["top_two_decile_capture"], 0),
+             "of all defaults sit in the riskiest 20% of loans")
+    add_stat(slide, (8.88, 1.9, 3.85, 3.3),
+             signed_pct(r.pricing["underpriced_return"]),
+             f"annual return on the {pct(r.pricing['underpriced_share'], 0)} of "
+             "loans priced below the model's break-even APR", color=ORANGE)
+    add_text(slide, (0.6, 5.6, 12.1, 1.0), [
+        "Recommendation: add a model-based break-even APR check to tier pricing, "
+        "cap loan-to-value for weak credit, and act on the first late payment."],
+        size=18)
+
+
+def approach_slide(deck, r):
+    p, t = r.portfolio, r.training
+    slide = new_slide(
+        deck, "Data and approach",
+        "Walk left to right. Stress the out-of-time split: train on older loans, "
+        "test on the newest, like a real lender would.")
+    steps = [
+        ("1. Data", f"{count(p['loans'])} loans, monthly payment histories, "
+                    "repossession results (simulated)"),
+        ("2. Features", "Payment-to-income, debt-to-income, loan-to-value, "
+                        "depreciation and months underwater"),
+        ("3. Models", "Logistic regression and random forest, tuned with "
+                      "5-fold cross-validation"),
+        ("4. Decisions", "Expected loss, break-even APR, stress test, Power BI "
+                         "dashboard"),
+    ]
+    for i, (name, text) in enumerate(steps):
+        left = 0.6 + i * 3.08
+        add_panel(slide, (left, 1.9, 2.86, 2.5))
+        add_text(slide, (left + 0.15, 2.05, 2.56, 0.5), [name], size=20, bold=True,
+                 color=BLUE)
+        add_text(slide, (left + 0.15, 2.7, 2.56, 1.6), [text], size=16)
+    add_bullets(slide, (0.6, 4.85, 12.1, 1.8), [
+        f"Target: 90+ days past due within 24 months "
+        f"({pct(p['default_rate'])} of loans)",
+        f"Train on 2022-23 originations ({count(t['train_loans'])}), test on "
+        f"2024 ({count(t['test_loans'])})",
+        "Age and APR are deliberately left out of the model (fair lending; "
+        "circularity)",
+    ], size=17)
+    add_footnote(slide, "All data is synthetic. Results illustrate the method, "
+                        "not a real lender.")
+
+
+def tier_slide(deck, r):
+    tiers = r.tiers
+    slide = new_slide(
+        deck, "Default risk rises steeply as credit tier falls",
+        "The bureau score does a lot of the work. Next slide shows what it "
+        "misses.")
+    add_bar_chart(slide, (0.5, 1.7, 8.9, 5.1), list(tiers.index),
+                  {"24-month default rate": tiers["default_rate"]})
+    subprime = r.portfolio["subprime_share_of_originations"]
+    add_panel(slide, (9.7, 1.95, 3.0, 4.6))
+    add_text(slide, (9.9, 2.15, 2.6, 4.3), [
+        (pct(tiers.loc["Super Prime", "default_rate"]),
+         {"size": 32, "bold": True, "color": BLUE, "space_after": 0}),
+        ("super prime default rate", {"size": 15, "space_after": 18}),
+        (pct(tiers.loc["Deep Subprime", "default_rate"], 0),
+         {"size": 32, "bold": True, "color": ORANGE, "space_after": 0}),
+        ("deep subprime default rate", {"size": 15, "space_after": 18}),
+        (f"Subprime tiers are {pct(subprime)} of dollars lent.", {"size": 15}),
+    ])
+    add_footnote(slide, "All 15,000 loans; 'No Score' = thin credit file.")
+
+
+def shade(value, top=0.6):
+    """Blue ramp for heat tables, with readable text."""
+    share = min(max(value / top, 0), 1)
+    low, high = (0xF2, 0xF8, 0xFE), (0x0E, 0x3D, 0x7E)
+    fill = RGBColor(*[int(a + (b - a) * share) for a, b in zip(low, high)])
+    return fill, WHITE if share > 0.45 else INK
+
+
+def within_tier_slide(deck, r):
+    slide = new_slide(
+        deck, "Within a tier, payment size and loan-to-value still matter",
+        "Read across a row: same credit tier, very different default rates.")
+    for left, grid, caption in [
+            (0.6, r.heat_pti, "Default rate by payment-to-income"),
+            (6.85, r.heat_ltv, "Default rate by loan-to-value")]:
+        add_text(slide, (left, 1.75, 5.9, 0.45), [caption], size=18, bold=True)
+        rows = [["Tier", *grid.columns]]
+        fills = {}
+        for i, (tier, values) in enumerate(grid.iterrows(), start=1):
+            rows.append([tier, *[pct(v, 0) for v in values]])
+            for j, v in enumerate(values, start=1):
+                fills[(i, j)] = shade(v)
+        add_table(slide, (left, 2.3, 5.9, 3.3), rows, [1.7, 1, 1, 1, 1],
+                  size=14, fills=fills)
+    pti, ltv = r.heat_pti, r.heat_ltv
+    add_text(slide, (0.6, 5.9, 12.1, 0.9), [
+        f"Prime borrowers: {pct(pti.loc['Prime', 'under 8%'])} default with a "
+        f"payment under 8% of income, {pct(pti.loc['Prime', '16%+'])} at 16% or "
+        f"more. Subprime at 110%+ loan-to-value: "
+        f"{pct(ltv.loc['Subprime', '110%+'], 0)}."], size=18)
+    add_footnote(slide, "Some deep subprime cells have fewer than 30 loans.")
+
+
+def model_slide(deck, r):
+    title = (f"{r.champion_name} beats the random forest"
+             if gap_is_meaningful(r, r.other_name)
+             else f"{r.champion_name} matches the random forest and beats score alone")
+    slide = new_slide(
+        deck, title,
+        "AUC: chance the model ranks a random defaulter above a random payer. "
+        "Explain why the simpler model is preferred when they tie.")
+    predictions = load_processed("test_predictions")
+    add_roc_chart(slide, (0.5, 1.65, 6.6, 5.2), predictions,
+                  list(r.test["models"]), r)
+    rows = [["Model", "AUC", "KS", "Brier"]]
+    short = {"Logistic Regression": "Logistic regression",
+             "Random Forest": "Random forest",
+             "Credit score only": "Credit score only"}
+    for name, m in r.test["models"].items():
+        rows.append([short[name], f"{m['auc']:.3f}", f"{m['ks']:.3f}",
+                     f"{m['brier']:.4f}"])
+    add_table(slide, (7.4, 1.95, 5.3, 1.9), rows, [2.4, 1, 1, 1], size=14)
+    bias = r.champion["mean_predicted"] - r.champion["actual_rate"]
+    add_bullets(slide, (7.4, 4.2, 5.3, 2.6), [
+        "Tested on 2024 loans the models never saw",
+        "Chosen by cross-validation log loss, not by test results",
+        f"Predicts {pct(r.champion['mean_predicted'])} default on average vs "
+        f"{pct(r.champion['actual_rate'])} actual "
+        f"({'over' if bias > 0 else 'under'} by {abs(bias) * 100:.1f} points)",
+    ], size=16)
+
+
+def driver_slide(deck, r):
+    slide = new_slide(
+        deck, "Credit score and affordability are the strongest predictors",
+        "Permutation importance: how much AUC we lose if we scramble a feature.")
+    top = r.importance.head(8).iloc[::-1]
+    add_text(slide, (0.6, 1.7, 7.0, 0.45),
+             ["Drop in test AUC when a feature is shuffled"], size=18, bold=True)
+    add_bar_chart(slide, (0.5, 2.2, 7.4, 4.7), list(top["label"]),
+                  {"Importance": top["importance"]}, horizontal=True,
+                  number_format="0.00", label_format="0.000")
+    odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
+    add_panel(slide, (8.3, 1.9, 4.4, 4.8))
+    add_text(slide, (8.5, 2.05, 4.0, 4.5), [
+        ("Odds ratios (logistic regression)", {"bold": True, "size": 18}),
+        f"Credit score +1 SD: {odds['credit_score']:.2f}x the odds",
+        f"Payment-to-income +1 SD: {odds['pti_ratio']:.2f}x",
+        f"Debt-to-income +1 SD: {odds['dti_ratio']:.2f}x",
+        f"Months underwater +1 SD: {odds['months_underwater']:.2f}x",
+        f"Gig/contract vs salaried: {odds['employment_type_Gig/Contract']:.2f}x",
+        ("Below 1 lowers risk; above 1 raises it.",
+         {"size": 13, "color": MUTED}),
+    ], size=16)
+
+
+def decile_slide(deck, r):
+    deciles = r.tables["deciles"]
+    slide = new_slide(
+        deck, "Defaults are concentrated in the loans the model ranks riskiest",
+        "This is what makes the score useful: a small review queue catches a "
+        "large share of problems.")
+    add_bar_chart(slide, (0.5, 1.7, 8.9, 5.1),
+                  [str(d) for d in deciles["decile"]],
+                  {"Default rate": deciles["default_rate"]})
+    add_panel(slide, (9.7, 1.95, 3.0, 4.6))
+    lines = []
+    for key, share in [("top_decile_capture", "10%"),
+                       ("top_two_decile_capture", "20%"),
+                       ("top_three_decile_capture", "30%")]:
+        lines.append((pct(r.test[key], 0),
+                      {"size": 32, "bold": True, "color": BLUE, "space_after": 0}))
+        lines.append((f"of defaults are in the riskiest {share}",
+                      {"size": 15, "space_after": 22}))
+    add_text(slide, (9.9, 2.15, 2.6, 4.3), lines)
+    add_footnote(slide, "2024 test loans grouped into ten equal groups by "
+                        "predicted risk (1 = riskiest).")
+
+
+def loss_slide(deck, r):
+    p, tiers = r.portfolio, r.tiers
+    slide = new_slide(
+        deck, "Subprime is a small slice of lending but a large slice of loss",
+        "Expected loss = probability of default x loss given default x balance "
+        "at default.")
+    add_bar_chart(slide, (0.5, 1.7, 8.9, 5.1), list(tiers.index),
+                  {"Share of dollars lent": tiers["share_of_originations"],
+                   "Share of expected loss": tiers["share_of_expected_loss"]},
+                  label_format="0%")
+    error = p["test_predicted_loss"] / p["test_actual_loss"] - 1
+    add_panel(slide, (9.7, 1.95, 3.0, 4.6))
+    add_text(slide, (9.9, 2.15, 2.6, 4.3), [
+        (money(p["expected_loss"]),
+         {"size": 32, "bold": True, "color": BLUE, "space_after": 0}),
+        (f"expected loss, {pct(p['el_rate'], 2)} of dollars lent",
+         {"size": 15, "space_after": 18}),
+        (f"Back-test on 2024: predicted {money(p['test_predicted_loss'])}, "
+         f"actual {money(p['test_actual_loss'])} "
+         f"({pct(abs(error), 0)} {'high' if error > 0 else 'low'}).",
+         {"size": 15, "space_after": 18}),
+        (f"Average loss given default: {pct(p['avg_lgd'], 0)}.", {"size": 15}),
+    ])
+
+
+def pricing_slide(deck, r):
+    slide = new_slide(
+        deck, "Loans priced below their break-even APR lose money",
+        "Break-even APR = funding + servicing + (expected loss + origination "
+        "cost) / expected balance. Validated on 2024 loans.")
+    rows = [["2024 loans", "Loans", "Avg APR", "Default rate", "Annual return",
+             "24-mo profit"]]
+    for row in r.tables["pricing_test"].itertuples():
+        rows.append([row.group, count(row.loans), pct(row.avg_apr),
+                     pct(row.default_rate), signed_pct(row.annual_return),
+                     money(row.profit)])
+    add_table(slide, (0.6, 1.85, 12.1, 1.5), rows, [2.8, 1, 1, 1.2, 1.3, 1.3],
+              size=16)
+    bands = r.tables["tier_by_risk_band"]
+    prime = bands[(bands["credit_tier"] == "Prime") & (bands["loans"] >= 30)]
+    prime = prime.sort_values("risk_band")
+    add_text(slide, (0.6, 3.75, 7.2, 0.45),
+             ["Prime tier: annual return by model risk band"], size=18, bold=True)
+    add_bar_chart(slide, (0.5, 4.2, 7.3, 2.7), list(prime["risk_band"]),
+                  {"Annual return": prime["annual_return"]},
+                  label_format="+0.0%;-0.0%")
+    add_bullets(slide, (8.2, 3.9, 4.5, 2.9), [
+        "Tier rate sheets charge very different risks the same price",
+        f"{count(r.pricing['promo_loans'])} underpriced loans are 0% promos; "
+        f"without them the group still returns "
+        f"{signed_pct(r.pricing['non_promo_return'])}",
+        "Fix: reprice or ask for more money down",
+    ], size=16)
+
+
+def stress_slide(deck, r):
+    p, cut = r.portfolio, r.cutoff
+    slide = new_slide(
+        deck, f"A recession scenario raises expected loss "
+              f"{pct(p['stress_increase'], 0)}",
+        "Two shocks together: default odds up and auction prices down.")
+    table = r.tables["stress_test"]
+    add_bar_chart(slide, (0.5, 1.7, 8.9, 5.1), list(table["credit_tier"]),
+                  {"Base case": table["base_el_rate"],
+                   "Stress case": table["stressed_el_rate"]})
+    add_panel(slide, (9.7, 1.95, 3.0, 4.6))
+    add_text(slide, (9.9, 2.15, 2.6, 4.3), [
+        ("Stress case", {"bold": True, "size": 18}),
+        (f"Default odds +{pct(config.STRESS_ODDS_MULTIPLIER - 1, 0)}, auction "
+         f"prices -{pct(config.STRESS_PRICE_SHOCK, 0)}", {"size": 15}),
+        (f"{money(p['stress_base_el'])} \u2192 {money(p['stress_el'])}",
+         {"size": 24, "bold": True, "color": ORANGE}),
+        (f"A hard decline cutoff is not the answer: the profit-maximizing rule "
+         f"still approves {pct(cut['test_approval_rate'], 0)} of loans.",
+         {"size": 15}),
+    ])
+    add_footnote(slide, "Expected loss as a share of dollars lent, by credit tier.")
+
+
+def early_slide(deck, r):
+    e = r.early
+    slide = new_slide(
+        deck, "A late payment in the first six months is a strong warning",
+        "This model is used after booking, for collections - not for approval.")
+    add_stat(slide, (0.6, 1.9, 3.85, 3.3), pct(e["flagged_default_rate"], 0),
+             "default rate for loans with a late payment in months 1-6",
+             color=ORANGE)
+    add_stat(slide, (4.74, 1.9, 3.85, 3.3), pct(e["clean_default_rate"]),
+             "default rate for loans with no late payment")
+    add_stat(slide, (8.88, 1.9, 3.85, 3.3),
+             f"{e['early']['auc']:.3f}",
+             f"AUC with payment history, up from {e['origination']['auc']:.3f} "
+             "at origination")
+    add_text(slide, (0.6, 5.6, 12.1, 1.1), [
+        f"Only {pct(e['flagged_share'])} of open loans are flagged, so calling "
+        f"each of them is cheap. They account for "
+        f"{pct(e['flagged_capture'], 0)} of later defaults."], size=18)
+    add_footnote(slide, "Predicts default in months 7-24 for loans still open "
+                        "after month 6 (2024 test loans).")
+
+
+def dashboard_slide(deck, r):
+    slide = new_slide(
+        deck, "A Power BI dashboard lets managers slice the portfolio",
+        "If possible, switch to Power BI and demo the three pages live.")
+    pages = [
+        ("Portfolio Overview", "Loans, dollars, default rate, expected loss "
+         "rate and return; default rate by credit tier, borrower segment and "
+         "vehicle class"),
+        ("Risk Drivers", "Default rate by tier against payment-to-income and "
+         "loan-to-value bands; predicted vs actual by model risk band"),
+        ("Loss and Pricing", "Return by tier and risk band; share of dollars "
+         "lent vs expected loss; pricing table with underpriced share"),
+    ]
+    for i, (name, text) in enumerate(pages):
+        left = 0.6 + i * 4.14
+        add_panel(slide, (left, 1.9, 3.85, 3.6))
+        add_text(slide, (left + 0.2, 2.1, 3.45, 0.5), [name], size=20, bold=True,
+                 color=BLUE)
+        add_text(slide, (left + 0.2, 2.8, 3.45, 2.6), [text], size=17)
+    add_text(slide, (0.6, 5.9, 12.1, 0.8), [
+        "Every page filters by vintage, new/used and vehicle class. "
+        "File: dashboard/AutoLoanRisk.pbip"], size=17)
+
+
+def recommendation_slide(deck, r):
+    ltv = r.heat_ltv
+    slide = new_slide(
+        deck, "Recommendations",
+        "Tie each recommendation back to the slide that supports it.")
+    rows = [["Action", "Why"],
+            ["Check each APR against the model's break-even APR",
+             f"Underpriced 2024 loans returned "
+             f"{signed_pct(r.pricing['underpriced_return'])} a year"],
+            ["Limit loan-to-value for subprime borrowers",
+             f"Subprime at 110%+ LTV defaulted at "
+             f"{pct(ltv.loc['Subprime', '110%+'], 0)}"],
+            ["Manually review payments of 16%+ of income",
+             f"Prime default rate triples from the lowest band "
+             f"({pct(r.heat_pti.loc['Prime', 'under 8%'])} to "
+             f"{pct(r.heat_pti.loc['Prime', '16%+'])})"],
+            ["Call borrowers at the first late payment",
+             f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}"],
+            ["Hold reserves for a downturn",
+             f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
+             "expected loss"],
+            ["Recalibrate the model every year",
+             f"2024 predictions ran "
+             f"{pct(r.champion['mean_predicted'])} vs "
+             f"{pct(r.champion['actual_rate'])} actual"]]
+    add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [1, 1], size=17)
+
+
+def limits_slide(deck, r):
+    slide = new_slide(
+        deck, "Limitations and next steps",
+        "Be direct about the simulated data; expect questions on it.")
+    add_text(slide, (0.6, 1.75, 5.9, 0.45), ["Limitations"], size=20, bold=True,
+             color=ORANGE)
+    add_bullets(slide, (0.6, 2.35, 5.8, 4.4), [
+        "Synthetic data: relationships come from my assumptions",
+        "Every loan was approved, so declined applicants are unknown (reject "
+        "inference)",
+        "24-month window misses later defaults on long loans",
+        "No unemployment or interest-rate variables",
+    ], size=17)
+    add_text(slide, (6.9, 1.75, 5.8, 0.45), ["Next steps"], size=20, bold=True,
+             color=BLUE)
+    add_bullets(slide, (6.9, 2.35, 5.8, 4.4), [
+        "Test the pipeline on a public lending dataset",
+        "Compare with gradient boosting",
+        "Survival model for when default happens",
+        "Fair-lending testing across protected groups",
+    ], size=17)
+
+
+def build_deck(results):
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+    for make in [title_slide, summary_slide, approach_slide, tier_slide,
+                 within_tier_slide, model_slide, driver_slide, decile_slide,
+                 loss_slide, pricing_slide, stress_slide, early_slide,
+                 dashboard_slide, recommendation_slide, limits_slide]:
+        make(deck, results)
+    properties = deck.core_properties
+    properties.title = "Credit Risk Modeling and Portfolio Insights for Auto Financing"
+    properties.author = results.author
+    properties.last_modified_by = results.author
+    fixed = datetime.datetime(2026, 1, 1)
+    properties.created = properties.modified = fixed
+    return deck
+
+
+def main():
+    config.ensure_dirs()
+    deck = build_deck(load_results())
+    path = config.SLIDES_DIR / OUTPUT_NAME
+    deck.save(path)
+    make_reproducible(path)
+    print(f"  presentation written ({len(deck.slides)} slides)")
+
+
+if __name__ == "__main__":
+    main()
