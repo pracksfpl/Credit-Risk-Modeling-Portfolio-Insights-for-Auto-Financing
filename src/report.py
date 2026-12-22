@@ -6,6 +6,7 @@ the pipeline outputs, so rerunning the pipeline keeps the report accurate.
 
 from src import config
 from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES
+from src.generate_data import MAX_DTI, MAX_PTI
 from src.markdown_pdf import markdown_to_pdf
 from src.results import (count, gap_is_meaningful, load_results, money, pct,
                          signed_pct)
@@ -22,6 +23,12 @@ def table(header, rows):
 
 def figure(name, caption):
     return f"![{caption}]({FIG}/{name}.png)"
+
+
+def join_words(words):
+    """['a', 'b', 'c'] -> 'a, b and c'"""
+    words = list(words)
+    return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
 
 
 def summary_section(r):
@@ -75,6 +82,8 @@ def data_section(r):
          "balance at default, auction proceeds, fees"),
     ]
     rates = r.tables["roll_rates"].set_index("from")
+    to_default = rates.loc["60 DPD", "90+ (default)"]
+    to_current = rates.loc["60 DPD", "Current"]
     return f"""## 1. Business question
 
 An auto lender has to decide whom to approve and what APR to charge. I set out
@@ -101,7 +110,13 @@ default rate {pct(p['default_rate'], 2)}.
   income and length of credit history.
 - APRs follow credit tier and new/used, loosely based on published US averages,
   with some 0% promotional loans on new cars.
-- Lenders cap the payment at 20% of gross monthly income.
+- The lender caps the new payment at {pct(MAX_PTI, 0)} and total debt at
+  {pct(MAX_DTI, 0)} of gross monthly income. Buyers over a limit pick a cheaper
+  car.
+- Borrowers with thin credit files have no score, so the lender prices them as
+  near prime.
+- On 0% loans the carmaker pays the lender the interest it gives up, as
+  manufacturers do in practice.
 - Each month a loan can stay current, roll to 30, 60 or 90+ days past due, cure,
   or pay off early. Job-loss style income shocks and negative equity push loans
   toward default, plus random noise that no model can see.
@@ -116,8 +131,8 @@ formula, gaps in payment histories and that every default has a recovery record.
 {table(["From", "Current", "30 DPD", "60 DPD", "90+", "Paid off"],
        [[name] + [pct(v) for v in row] for name, row in rates.iterrows()])}
 
-Once a loan is 60 days late, it is more likely to default than to recover
-fully, so the time to act is at 30 days.
+A loan that is 60 days late is {to_default / to_current:.1f} times as likely to
+default the next month as to catch up, so the time to act is at 30 days.
 
 > Because the data is simulated, the model is partly recovering relationships I
 > built in. The results show that the method works end to end; they are not
@@ -164,6 +179,8 @@ def exploration_section(r):
     worst = under["avg_months_underwater"].idxmax()
     best = under["avg_months_underwater"].idxmin()
     vintage = r.tables["segment_vintage"].set_index("vintage")["default_rate"]
+    classes = r.tables["lgd_by_class"].set_index("vehicle_class")
+    improving = vintage.is_monotonic_decreasing
     return f"""## 4. Exploring the data
 
 {figure("default_by_tier", "Figure 1. Default rate rises steeply as credit tier falls.")}
@@ -174,11 +191,16 @@ tier. Among prime borrowers, the default rate is
 {pct(pti.loc['Prime', '16%+'])} when it is 16% or more. For subprime borrowers,
 a loan-to-value of 110% or more goes with a
 {pct(ltv.loc['Subprime', '110%+'])} default rate, compared with
-{pct(ltv.loc['Subprime', 'under 80%'])} under 80%.
+{pct(ltv.loc['Subprime', '80-95%'])} at 80-95%.
 
 {figure("risk_heatmaps", "Figure 2. Affordability and collateral matter within each tier.")}
 
 {figure("segment_defaults", "Figure 3. Default rate by borrower segment and vehicle class.")}
+
+Borrower segment matters more than vehicle class. Default rates by class only
+run from {pct(classes['default_rate'].min())} to
+{pct(classes['default_rate'].max())}. What the vehicle changes is how much is
+lost when a loan does default (section 8).
 
 **Negative equity.** A car loses value faster than an ordinary loan pays down.
 On average, {worst.lower()} loans are projected to be underwater for
@@ -189,6 +211,7 @@ On average, {worst.lower()} loans are projected to be underwater for
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
+{"Each newer vintage has done better at the same age." if improving else ""}
 
 {figure("vintage_curves", "Figure 5. Cumulative default by months on book.")}
 """
@@ -197,6 +220,10 @@ On average, {worst.lower()} loans are projected to be underwater for
 def method_section(r):
     t = r.training
     cv = r.tables["cv_results"]
+    check = r.tables["linearity_check"].set_index("credit_tier")
+    check_rows = [[tier, pct(row.actual), pct(row.straight), pct(row.curved)]
+                  for tier, row in check.iterrows()]
+    top = check.loc["Super Prime"]
     rows = [[row.stage.replace("early", "early warning"), row.model,
              f"{row.cv_auc:.3f}", f"{row.cv_log_loss:.4f}"]
             for row in cv.itertuples()]
@@ -218,6 +245,19 @@ random forest (to pick up non-linear effects and interactions), each tuned with
 which matters because the probabilities feed the dollar calculations later. I
 did not rebalance the classes for the same reason.
 
+**Why curved terms.** A plain logistic regression assumes every feature has a
+straight-line effect on the log-odds of default. On held-out training folds it
+predicted {pct(top['straight'])} default for super prime loans when
+{pct(top['actual'])} defaulted. I gave the credit score, PTI, DTI and LTV a
+smooth curve (a spline). That moved the super prime prediction to
+{pct(top['curved'])} and lowered cross-validated log loss from
+{t['log_loss_straight']:.4f} to {t['log_loss_curved']:.4f}.
+
+{table(["Credit tier", "Actual default rate", "Straight-line model",
+        "With curves"], check_rows)}
+
+**Cross-validation results**
+
 {table(["Stage", "Model", "CV AUC", "CV log loss"], rows)}
 
 The champion ({r.champion_name.lower()}) was chosen on cross-validation log
@@ -238,13 +278,15 @@ def results_section(r):
                         "the bootstrap margin of error.")
     else:
         versus_other = (
-            f"The 95% interval for its AUC minus the {r.other_name.lower()}'s is "
-            f"{low:+.3f} to {high:+.3f}, which includes zero, so the two are "
+            f"The {r.champion_name.lower()}'s AUC minus the "
+            f"{r.other_name.lower()}'s has a 95% bootstrap interval of "
+            f"{low:+.4f} to {high:+.4f}. It includes zero, so the two are "
             "effectively tied. A tie favors the model that is easier to explain "
             "to a credit committee or a regulator.")
     low, high = test["champion_vs"]["Credit score only"]
     bias = c["mean_predicted"] - c["actual_rate"]
     direction = "above" if bias > 0 else "below"
+    better = c["actual_rate"] < r.training["train_default_rate"]
     matrix = [["Actually defaulted", count(cut["true_positives"]),
                count(cut["false_negatives"])],
               ["Actually repaid", count(cut["false_positives"]),
@@ -263,8 +305,9 @@ even a good model flags many borrowers who end up paying.
 
 **Calibration.** The average predicted probability is
 {pct(c['mean_predicted'])} against an actual rate of {pct(c['actual_rate'])},
-{abs(bias) * 100:.1f} points {direction}. The 2024 vintage performed better than
-the training years, so the model should be recalibrated as new data arrives.
+{abs(bias) * 100:.1f} points {direction}. The 2024 vintage performed
+{"better" if better else "worse"} than the training years, so the model should
+be recalibrated as new data arrives.
 The score distribution itself barely moved (population stability index
 {test['psi']:.3f}; under 0.10 is considered stable).
 
@@ -287,46 +330,52 @@ defaults, and is right {pct(cut['precision'], 0)} of the time.
 
 
 def predictor_section(r):
-    odds = r.tables["odds_ratios"]
-    keep = odds[odds["p_value"] < 0.05]
-    names = {
-        "pti_ratio": "Payment-to-income", "dti_ratio": "Debt-to-income",
-        "credit_score": "Credit score", "months_underwater": "Months underwater",
-        "employment_length_years": "Years at job",
-        "employment_type_Gig/Contract": "Gig/contract work (vs. salaried)",
-        "employment_type_Hourly": "Hourly work (vs. salaried)",
-    }
-    rows = [[names.get(row.term, row.term), f"{row.odds_ratio:.2f}",
-             f"{row.ci_low:.2f}-{row.ci_high:.2f}", f"{row.p_value:.2g}"]
-            for row in keep.itertuples()]
-    score = odds.set_index("term").loc["credit_score", "odds_ratio"]
+    rows = [[row.label, f"{row.odds_ratio:.2f}",
+             f"{row.ci_low:.2f}-{row.ci_high:.2f}",
+             "<0.001" if row.p_value < 0.001 else f"{row.p_value:.3f}"]
+            for row in r.odds.itertuples()]
+    odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
+    forest_top = set(r.tables["importance_forest"]["label"].head(5))
+    shared = [label.lower() for label in
+              r.tables["importance_logistic"]["label"].head(5) if label in forest_top]
     return f"""## 7. What predicts default
 
 Permutation importance measures how much test AUC drops when one feature is
-shuffled. Both models agree on the top of the list.
+shuffled. Both models rank {join_words(shared)} in their top five.
 
 {figure("feature_importance", "Figure 9. Permutation importance, top ten features.")}
 
-For direction and size I refit an unpenalized logistic regression with
-statsmodels. Numeric features are standardized, so each odds ratio is the effect
-of a one standard deviation increase, holding the others fixed. Statistically
-significant effects (p < 0.05):
+For direction and size I refit a plain straight-line logistic regression with
+statsmodels, so each effect is a single number. Numeric features are
+standardized, so each odds ratio is the effect of a one standard deviation
+increase, holding the others fixed. Statistically significant effects (p < 0.05),
+strongest first:
 
 {table(["Feature", "Odds ratio", "95% CI", "p-value"], rows)}
 
 {figure("odds_ratios", "Figure 10. Odds ratios with 95% confidence intervals.")}
 
 A one standard deviation higher credit score multiplies the odds of default by
-{score:.2f}. Affordability (PTI and DTI) comes next, then job type and negative
-equity. Vehicle class and new/used add little once LTV and months underwater are
-in the model.
+{odds['credit_score']:.2f}. The features I engineered add to it: the same step up
+in LTV multiplies the odds by {odds['ltv']:.2f}, in DTI by
+{odds['dti_ratio']:.2f} and in PTI by {odds['pti_ratio']:.2f}. The depreciation
+rate has no clear effect of its own on whether a borrower defaults
+(odds ratio {odds['depreciation_rate']:.2f}, not significant). It works through
+negative equity and loss severity instead.
 """
 
 
 def portfolio_section(r):
     p, pr, cut = r.portfolio, r.pricing, r.cutoff
     tiers = r.tiers
-    lgd_rows = [[name, pct(value)] for name, value in r.lgd.items()]
+    classes = r.tables["lgd_by_class"].sort_values("lgd", ascending=False)
+    lgd_rows = [[row.vehicle_class, pct(row.lgd), pct(row.default_rate)]
+                for row in classes.itertuples()]
+    backtest = [[row.credit_tier, count(row.loans), pct(row.predicted_default),
+                 pct(row.actual_default), money(row.predicted_loss),
+                 money(row.actual_loss)]
+                for row in r.tables["backtest_by_tier"].itertuples()]
+    subprime, super_prime = tiers.loc["Subprime"], tiers.loc["Super Prime"]
     error = p["test_predicted_loss"] / p["test_actual_loss"] - 1
     over = "over" if error > 0 else "under"
     pricing_rows = [[row.group, count(row.loans), pct(row.avg_apr),
@@ -348,22 +397,31 @@ def portfolio_section(r):
 
 ### Expected loss
 
-Expected loss = PD x LGD x EAD, where PD is the model's probability, LGD (loss
-given default) is the share of the balance not recovered after auction and fees,
-and EAD (exposure at default) is the typical balance when default happens. LGD
-and EAD are estimated from training-vintage defaults only.
+Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 
-{table(["Vehicle class", "LGD"], lgd_rows)}
+- **PD** (probability of default) comes from the model.
+- **LGD** (loss given default) is the share of the balance not recovered after
+  the auction and fees. A linear regression on vehicle class and loan-to-value
+  predicts it: each extra 10 points of LTV adds
+  {p['lgd_per_10pt_ltv'] * 100:.1f} points of LGD. If a car sells for more than
+  the debt and fees, the surplus belongs to the borrower, not the lender.
+- **EAD** (exposure at default) is the scheduled balance after
+  {p['payments_before_default']} payments, the median number made before default.
+
+{table(["Vehicle class", "Average LGD", "Default rate"], lgd_rows)}
 
 Across the portfolio expected loss is {money(p['expected_loss'])}
 ({pct(p['el_rate'], 2)} of dollars lent). As a back-test, the method predicted
 {money(p['test_predicted_loss'])} of losses for the 2024 vintage and
 {money(p['test_actual_loss'])} actually occurred
-({pct(abs(error), 0)} {over}).
+({pct(abs(error), 0)} {over}):
+
+{table(["Credit tier", "Loans", "Predicted default", "Actual default",
+        "Predicted loss", "Actual loss"], backtest)}
 
 ### Where the risk and the profit are
 
-Return here is realized 24-month profit (interest collected minus funding at
+Return here is realized 24-month profit (interest earned minus funding at
 {pct(config.COST_OF_FUNDS)}, servicing, fees and losses) per year of average
 balance.
 
@@ -372,8 +430,9 @@ balance.
 
 {figure("loss_concentration", "Figure 11. Share of dollars lent versus share of expected loss.")}
 
-Subprime lending is profitable here because its high APRs more than cover its
-losses. Super prime barely breaks even: low APRs (including 0% promotions)
+Subprime loans earn {signed_pct(subprime['annual_return'])} a year here because
+APRs averaging {pct(subprime['avg_apr'])} more than cover their losses. Super
+prime earns only {signed_pct(super_prime['annual_return'])}: competitive rates
 leave almost no margin over the cost of funds.
 
 Tier alone hides risk. Within prime, loans in model band {first['risk_band']}
@@ -388,19 +447,20 @@ were priced as "prime".
 For every loan I solved for the APR at which expected profit is zero:
 
 ```
-break-even APR = funding + servicing + (expected loss + origination cost) / expected balance-years
+break-even APR = funding + servicing + (expected loss + origination cost) / balance
 ```
+
+The balance is measured in dollar-years ($1 owed for one year) and allows for
+early payoffs and for defaults that stop paying partway through.
 
 On the 2024 vintage, which played no part in building the model:
 
 {table(["Group", "Loans", "Avg APR", "Default rate", "Annual return",
         "24-month profit"], pricing_rows)}
 
-{count(pr['promo_loans'])} of the underpriced loans are 0% promotions, which are
-normally subsidized by the carmaker. Setting those aside, the remaining
-{count(pr['non_promo_loans'])} underpriced loans still defaulted at
-{pct(pr['non_promo_default_rate'])} and returned
-{signed_pct(pr['non_promo_return'])} a year.
+The {count(pr['promo_loans'])} loans with a 0% promotional APR are judged at the
+rate the lender actually earns after the carmaker's subsidy, so none is flagged
+just for being a promotion.
 
 ### Should the lender simply decline risky loans?
 
@@ -471,9 +531,9 @@ vehicle class filters:
 
 1. **Price on risk within tiers.** Flag applications whose APR is below the
    break-even APR and either reprice them or require more money down.
-2. **Cap loan-to-value for weaker credit.** Deep subprime loans at 110%+ LTV
-   defaulted at {pct(ltv.loc['Deep Subprime', '110%+'])} and subprime at
-   {pct(ltv.loc['Subprime', '110%+'])}.
+2. **Cap loan-to-value for weaker credit.** Subprime loans at 110%+ LTV
+   defaulted at {pct(ltv.loc['Subprime', '110%+'])}, and high LTV also raises
+   the loss on each default.
 3. **Watch payment size.** Treat PTI of 16% or more as a manual review trigger,
    even for prime borrowers.
 4. **Act on early delinquency.** Call borrowers at the first late payment in
@@ -488,8 +548,12 @@ vehicle class filters:
 - The data is simulated. Effects such as the size of the gig-work penalty come
   from my assumptions, not from evidence.
 - The 24-month window misses later defaults, especially on 72-84 month loans.
-- No macroeconomic variables (unemployment, rates) are in the model.
-- LGD and EAD are simple averages; a real lender would model them.
+  Balances still open at month 24 are counted at full value, even if late.
+- The train/test split is by origination year. In real time, the 24-month results
+  of late-2023 loans would not be known until late 2025, so a lender could not
+  have used them to score 2024 applications.
+- Funding cost is one flat rate, although market rates rose sharply in 2022-2023,
+  and no macroeconomic variables (unemployment, rates) are in the model.
 - A production model would need fair-lending testing across protected groups,
   not just dropping age.
 - Next steps: try gradient boosting, add a survival model for timing of default,

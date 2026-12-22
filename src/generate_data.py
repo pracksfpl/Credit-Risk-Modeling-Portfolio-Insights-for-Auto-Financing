@@ -1,6 +1,6 @@
 """Generate a synthetic auto-loan portfolio.
 
-Four tables are written to data/raw/:
+Five tables are written to data/raw/:
 
   borrowers.csv   one row per borrower (income, credit file, employment)
   vehicles.csv    one row per financed vehicle
@@ -33,6 +33,10 @@ APR_TABLE = {
 VINTAGE_RATE_SHIFT = {2022: -0.010, 2023: 0.002, 2024: 0.003}
 VINTAGE_USED_PREMIUM = {2022: 0.10, 2023: 0.03, 2024: 0.0}  # inflated used prices
 VINTAGE_RISK_SHIFT = {2022: 0.12, 2023: 0.05, 2024: 0.0}
+
+# Underwriting limits, as shares of gross monthly income.
+MAX_PTI = 0.20
+MAX_DTI = 0.55
 
 
 def sigmoid(x):
@@ -135,8 +139,15 @@ def make_vehicles_and_loans(borrowers, rng):
     picks = (weights.cumsum(axis=1) < rng.random(n)[:, None]).sum(axis=1)
     vehicle_class = classes[np.minimum(picks, len(classes) - 1)]
 
-    p_new = sigmoid(-0.45 + 0.008 * (np.nan_to_num(score, nan=680) - 705) + 0.5 * rich)
-    is_new = rng.random(n) < p_new
+    # Largest monthly payment underwriting will allow.
+    monthly_income = income / 12
+    payment_cap = np.minimum(
+        MAX_PTI * monthly_income,
+        MAX_DTI * monthly_income - borrowers["existing_monthly_debt"].to_numpy())
+
+    p_new = sigmoid(-0.35 + 0.008 * (np.nan_to_num(score, nan=680) - 705) + 0.5 * rich)
+    # Buyers limited to under about $500 a month shop for used cars.
+    is_new = (rng.random(n) < p_new) & (payment_cap > 500)
     used_age = np.clip(1 + rng.gamma(2.0, 1.8, n), 1, 12)
     age_years = np.where(is_new, 0.0, np.round(used_age))
 
@@ -146,20 +157,8 @@ def make_vehicles_and_loans(borrowers, rng):
     market_value = msrp * finance.retention(vehicle_class, age_years)
     premium = pd.Series(year).map(VINTAGE_USED_PREMIUM).to_numpy()
     market_value = market_value * np.where(is_new, 1.0, 1 + premium)
-    market_value = np.round(market_value, -1)
     mileage = np.where(is_new, rng.integers(5, 300, n),
                        np.maximum(age_years * rng.normal(12_000, 3_000, n), 2_000))
-
-    vehicles = pd.DataFrame({
-        "vehicle_id": [f"V{i:06d}" for i in range(1, n + 1)],
-        "vehicle_class": vehicle_class,
-        "condition": np.where(is_new, "New", "Used"),
-        "model_year": (year - age_years).astype(int),
-        "vehicle_age_years": age_years.astype(int),
-        "mileage": np.round(mileage, -1).astype(int),
-        "msrp": np.round(msrp, -1),
-        "market_value": market_value,
-    })
 
     # --- loan structure -----------------------------------------------------
     safe_score = np.where(np.isnan(score), 640, score)
@@ -187,19 +186,32 @@ def make_vehicles_and_loans(borrowers, rng):
     apr += pd.Series(year).map(VINTAGE_RATE_SHIFT).to_numpy()
     apr += np.where(term == 72, 0.004, 0) + np.where(term == 84, 0.009, 0)
     apr += rng.normal(0, 0.008, n)
-    apr = np.clip(apr, 0.029, 0.249)
-    # Captive-finance 0% promotions on new cars for top credit.
+    lender_apr = np.round(np.clip(apr, 0.029, 0.249), 4)
+    # 0% promotions on new cars for top credit. The carmaker pays the lender the
+    # interest it gives up, so the lender still earns `lender_apr`.
     promo = is_new & (safe_score > 740) & (rng.random(n) < 0.12)
-    apr = np.round(np.where(promo, 0.0, apr), 4)
+    apr = np.where(promo, 0.0, lender_apr)
 
-    # Underwriting limit: the lender will not let the payment exceed 20% of
-    # gross monthly income, so the borrower has to put more money down.
-    payment_cap = 0.20 * income / 12
+    # A buyer over the payment limit picks a cheaper car, so the price and the
+    # loan shrink together and the LTV is unchanged.
     payment = finance.monthly_payment(amount, apr, term)
-    scale = np.minimum(1.0, payment_cap / payment)
+    scale = np.where(payment > payment_cap,
+                     rng.uniform(0.70, 1.0, n) * payment_cap / payment, 1.0)
+    msrp, market_value = msrp * scale, np.round(market_value * scale, -1)
     amount = np.round(amount * scale, 0)
-    down_payment = np.maximum(market_value * 1.08 + market_value * rolled - amount, 0)
+    down_payment = np.maximum(market_value * (1.08 + rolled) - amount, 0)
     payment = np.round(finance.monthly_payment(amount, apr, term), 2)
+
+    vehicles = pd.DataFrame({
+        "vehicle_id": [f"V{i:06d}" for i in range(1, n + 1)],
+        "vehicle_class": vehicle_class,
+        "condition": np.where(is_new, "New", "Used"),
+        "model_year": (year - age_years).astype(int),
+        "vehicle_age_years": age_years.astype(int),
+        "mileage": np.round(mileage, -1).astype(int),
+        "msrp": np.round(msrp, -1),
+        "market_value": market_value,
+    })
 
     loans = pd.DataFrame({
         "loan_id": [f"L{i:06d}" for i in range(1, n + 1)],
@@ -211,6 +223,7 @@ def make_vehicles_and_loans(borrowers, rng):
         "down_payment": np.round(down_payment, 0),
         "term_months": term.astype(int),
         "apr": apr,
+        "lender_apr": lender_apr,
         "monthly_payment": payment,
     })
     return vehicles, loans
@@ -315,8 +328,7 @@ def simulate_payments(borrowers, vehicles, loans, rng):
         new_state[cure_b] = 0
 
         # Borrowers who are current sometimes pay off early (sell / refinance).
-        payoff_rate = 0.007 + 0.004 * (np.nan_to_num(
-            borrowers["credit_score"].to_numpy(), nan=640) > 740)
+        payoff_rate = 0.007 + 0.004 * (borrowers["credit_score"].to_numpy() > 740)
         payoff = (state == 0) & (new_state == 0) & (rng.random(n) < payoff_rate)
 
         # Cash received this month.
@@ -359,7 +371,8 @@ def make_recoveries(payments, rng):
     """What the lender gets back after repossessing a defaulted vehicle."""
     defaults = payments[payments["days_past_due"] >= config.DEFAULT_DPD]
     n = len(defaults)
-    auction_ratio = np.clip(rng.normal(0.74, 0.09, n), 0.40, 0.95)
+    # Repossessed cars sell wholesale, well below the guide's retail value.
+    auction_ratio = np.clip(rng.normal(0.68, 0.10, n), 0.35, 0.95)
     # About 8% of vehicles are never recovered (hidden, wrecked, stolen).
     lost = rng.random(n) < 0.08
     proceeds = np.where(lost, 0.0, defaults["vehicle_value"].to_numpy() * auction_ratio)
@@ -372,27 +385,36 @@ def make_recoveries(payments, rng):
     })
 
 
-def add_missing_values(borrowers, rng):
-    """Real application data is never complete."""
-    out = borrowers.copy()
-    n = len(out)
-    thin_file = rng.random(n) < np.where(out["first_time_buyer"] == 1, 0.09, 0.006)
-    out.loc[thin_file, "credit_score"] = np.nan
-    out.loc[rng.random(n) < 0.04, "employment_length_years"] = np.nan
-    out.loc[rng.random(n) < 0.02, "revolving_utilization"] = np.nan
-    return out
+def application_view(borrowers, rng):
+    """What the lender sees: thin credit files and some blank fields.
+
+    The simulation keeps the full record, because how a borrower behaves does
+    not depend on whether the credit bureau has a file on them.
+    """
+    seen = borrowers.copy()
+    n = len(seen)
+    seen.loc[rng.random(n) < 0.04, "employment_length_years"] = np.nan
+    seen.loc[rng.random(n) < 0.02, "revolving_utilization"] = np.nan
+
+    thin_file = rng.random(n) < np.where(seen["first_time_buyer"] == 1, 0.09, 0.006)
+    seen.loc[thin_file, ["credit_score", "revolving_utilization"]] = np.nan
+    seen.loc[thin_file, "num_delinquencies_2y"] = 0
+    seen.loc[thin_file, "num_open_accounts"] = 1
+    seen.loc[thin_file, "credit_history_years"] = np.round(
+        rng.uniform(0, 0.5, thin_file.sum()), 1)
+    return seen
 
 
 def generate(n_loans=config.N_LOANS, seed=config.RANDOM_SEED):
     """Build every raw table and return them in a dictionary."""
     rng = np.random.default_rng(seed)
     borrowers = make_borrowers(n_loans, rng)
-    vehicles, loans = make_vehicles_and_loans(borrowers, rng)
+    applications = application_view(borrowers, rng)
+    vehicles, loans = make_vehicles_and_loans(applications, rng)
     payments = simulate_payments(borrowers, vehicles, loans, rng)
     recoveries = make_recoveries(payments, rng)
-    borrowers = add_missing_values(borrowers, rng)
     payments = payments.drop(columns="vehicle_value")
-    return {"borrowers": borrowers, "vehicles": vehicles, "loans": loans,
+    return {"borrowers": applications, "vehicles": vehicles, "loans": loans,
             "payments": payments, "recoveries": recoveries}
 
 

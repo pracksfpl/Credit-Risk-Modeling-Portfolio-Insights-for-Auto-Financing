@@ -32,7 +32,8 @@ EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
 
 # Deliberately left out of the models:
 #   age  - protected under the Equal Credit Opportunity Act
-#   apr  - set *by* the lender's own risk view, so using it would be circular
+#   apr, lender_apr - set *by* the lender's own risk view, so using them would
+#       be circular
 #   down_payment_pct - nearly the mirror image of ltv (correlation -0.90)
 #   loan_amount and projected_ltv_24m - mostly duplicated PTI/income and
 #       months_underwater (variance inflation factors of 8 and 19)
@@ -47,22 +48,20 @@ def load_raw():
     return {n: pd.read_csv(config.RAW_DIR / f"{n}.csv") for n in names}
 
 
-def months_underwater(loans, vehicles):
+def months_underwater(df):
     """Months over the life of the loan where the balance exceeds the car's value.
 
     Compares the amortization schedule with the depreciation guide.
     """
-    months = np.arange(1, loans["term_months"].max() + 1)
-    amount = loans["loan_amount"].to_numpy()[:, None]
-    apr = loans["apr"].to_numpy()[:, None]
-    term = loans["term_months"].to_numpy()[:, None]
-    balance = finance.remaining_balance(amount, apr, term, months)
+    def column(name):   # shape (loans, 1), so it lines up against every month
+        return df[name].to_numpy()[:, None]
 
-    vclass = vehicles["vehicle_class"].to_numpy()[:, None]
-    age = vehicles["vehicle_age_years"].to_numpy()[:, None]
-    value = finance.projected_value(
-        vehicles["market_value"].to_numpy()[:, None], vclass, age, months)
-
+    months = np.arange(1, df["term_months"].max() + 1)
+    term = column("term_months")
+    balance = finance.remaining_balance(column("loan_amount"), column("apr"),
+                                        term, months)
+    value = finance.projected_value(column("market_value"), column("vehicle_class"),
+                                    column("vehicle_age_years"), months)
     return ((balance > value) & (months <= term)).sum(axis=1)
 
 
@@ -129,8 +128,7 @@ def build_features(tables):
     balance_24 = finance.remaining_balance(df["loan_amount"], df["apr"],
                                            df["term_months"], 24)
     df["projected_ltv_24m"] = balance_24 / value_24
-    # Uses the raw table order, which matches df after the one-to-one merges.
-    df["months_underwater"] = months_underwater(df, df)
+    df["months_underwater"] = months_underwater(df)
 
     # Outcome
     default_month, payoff_month = target_from_payments(tables["payments"])

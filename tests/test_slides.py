@@ -49,7 +49,9 @@ def text_height(frame, width):
         if not paragraph.runs:
             continue
         size = max(run.font.size.pt for run in paragraph.runs)
-        total += wrapped_lines(paragraph.text, size, width) * size * 1.2
+        properties = paragraph._p.pPr
+        indent = 0 if properties is None else Emu(int(properties.get("marL", 0))).pt
+        total += wrapped_lines(paragraph.text, size, width - indent) * size * 1.2
         if i < len(paragraphs) - 1 and paragraph.space_after is not None:
             total += paragraph.space_after.pt
     return total

@@ -310,8 +310,8 @@ def report_pages():
     ]
 
     loss = header("Expected loss and pricing",
-                  "Expected loss = PD x LGD x EAD. Underpriced = APR below the "
-                  "model's break-even APR")
+                  "Expected loss = PD x LGD x EAD. Underpriced = the lender earns "
+                  "less than the model's break-even APR")
     loss += [
         matrix((16, 86, 760, 270),
                "Annual risk-adjusted return: credit tier x risk band",

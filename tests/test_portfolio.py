@@ -1,0 +1,113 @@
+"""Loss, profit and pricing math on examples small enough to check by hand."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src import config, finance
+from src.evaluate import decile_table, population_stability
+from src.portfolio import (break_even_apr, cutoff_curve, loss_given_default,
+                           loss_on_default, realized_economics)
+from src.features import TARGET
+
+
+@pytest.fixture
+def recoveries():
+    return pd.DataFrame({
+        "loan_id": ["A", "B", "C"],
+        "default_month": [5, 9, 12],
+        "balance_at_default": [10_000.0, 10_000.0, 10_000.0],
+        "auction_proceeds": [5_000.0, 12_000.0, 0.0],
+        "collection_costs": [900.0, 900.0, 900.0],
+    })
+
+
+def test_loss_after_auction_and_fees(recoveries):
+    # B sold for more than the debt and fees: the surplus is the borrower's.
+    assert loss_on_default(recoveries).tolist() == [5_900, 0, 10_900]
+    assert loss_given_default(recoveries).tolist() == pytest.approx([0.59, 0, 1.0])
+
+
+def test_lower_auction_prices_raise_the_loss(recoveries):
+    assert loss_on_default(recoveries, 0.20).tolist() == [6_900, 1_300, 10_900]
+
+
+def one_loan(apr, lender_apr, paid, dpd):
+    """A $12,000, 24-month loan with the given payment history."""
+    due = float(finance.monthly_payment(12_000, apr, 24))
+    behind = np.array(dpd) // 30
+    months = np.arange(1, len(paid) + 1)
+    payments = pd.DataFrame({
+        "loan_id": "A", "month_on_book": months, "scheduled_payment": due,
+        "amount_paid": np.array(paid) * due, "days_past_due": dpd,
+        "balance": finance.remaining_balance(12_000, apr, 24, months - behind),
+        "paid_off": 0,
+    })
+    loans = pd.DataFrame({"loan_id": ["A"], "loan_amount": [12_000.0],
+                          "apr": [apr], "lender_apr": [lender_apr]})
+    return loans, payments
+
+
+CARRY = config.COST_OF_FUNDS + config.SERVICING_COST
+NO_DEFAULTS = pd.DataFrame({"loan_id": pd.Series(dtype=str), **{
+    c: pd.Series(dtype=float) for c in
+    ("default_month", "balance_at_default", "auction_proceeds", "collection_costs")}})
+
+
+def test_profit_on_a_loan_that_pays_in_full():
+    loans, payments = one_loan(0.08, 0.08, [1] * 24, [0] * 24)
+    result = realized_economics(loans, payments, NO_DEFAULTS).loc["A"]
+    interest = payments["amount_paid"].sum() - 12_000
+    expected = interest - CARRY * result["avg_balance_years"] - config.ORIGINATION_COST
+    assert result["profit"] == pytest.approx(expected)
+    assert result["net_loss"] == 0
+
+
+def test_carmaker_subsidy_counts_on_zero_percent_loans():
+    loans, payments = one_loan(0.0, 0.06, [1] * 24, [0] * 24)
+    result = realized_economics(loans, payments, NO_DEFAULTS).loc["A"]
+    expected = (0.06 - CARRY) * result["avg_balance_years"] - config.ORIGINATION_COST
+    assert result["profit"] == pytest.approx(expected)
+
+
+def test_profit_on_a_default():
+    # Two payments, then three missed: 90 days past due in month 5.
+    loans, payments = one_loan(0.08, 0.08, [1, 1, 0, 0, 0], [0, 0, 30, 60, 90])
+    balance = payments["balance"].iloc[-1]
+    recovery = pd.DataFrame({
+        "loan_id": ["A"], "default_month": [5], "balance_at_default": [balance],
+        "auction_proceeds": [6_000.0], "collection_costs": [900.0]})
+    result = realized_economics(loans, payments, recovery).loc["A"]
+    cash = payments["amount_paid"].sum() + 6_000 - 900 - 12_000
+    expected = cash - CARRY * result["avg_balance_years"] - config.ORIGINATION_COST
+    assert result["profit"] == pytest.approx(expected)
+    assert result["net_loss"] == pytest.approx(balance - 6_000 + 900)
+
+
+def test_break_even_apr_covers_every_cost():
+    loan = pd.DataFrame({"loan_amount": [20_000.0], "apr": [0.07],
+                         "term_months": [60], "pd": [0.0], "expected_loss": [0.0]})
+    riskless = break_even_apr(loan, 1.0)[0]
+    assert riskless > CARRY                       # origination cost is included
+    risky = break_even_apr(loan.assign(pd=0.2, expected_loss=1_500.0), 1.0)[0]
+    assert risky > riskless
+
+
+def test_approving_everyone_keeps_all_the_profit():
+    loans = pd.DataFrame({"pd": [0.01, 0.2, 0.6], TARGET: [0, 0, 1],
+                          "profit": [100.0, 300.0, -500.0], "net_loss": [0, 0, 900.0],
+                          "avg_balance_years": [1.0, 1.0, 1.0]})
+    curve = cutoff_curve(loans, [0.005, 0.3, 1.0]).set_index("cutoff")
+    assert 0.005 not in curve.index               # nobody approved, no row
+    assert curve.loc[0.3, "profit"] == 400 and curve.loc[1.0, "profit"] == -100
+
+
+def test_deciles_and_stability_index():
+    rng = np.random.default_rng(0)
+    p = rng.random(2_000)
+    table = decile_table(rng.random(2_000) < p, p)
+    assert table["loans"].tolist() == [200] * 10
+    assert table["cum_defaults_captured"].iloc[-1] == pytest.approx(1)
+    assert table["avg_predicted"].is_monotonic_decreasing
+    assert population_stability(p, p) == pytest.approx(0, abs=1e-9)
+    assert population_stability(p, p ** 3) > 0.25

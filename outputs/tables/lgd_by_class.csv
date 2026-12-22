@@ -1,7 +1,7 @@
-vehicle_class,lgd
-Compact,0.400776
-Electric,0.4711
-Luxury,0.357105
-Pickup,0.323659
-SUV,0.367196
-Sedan,0.420261
+vehicle_class,lgd,default_rate,defaults
+Compact,0.413652,0.0760705,151
+Electric,0.476636,0.0703053,76
+Luxury,0.439262,0.0610687,96
+Pickup,0.40326,0.0767045,189
+SUV,0.409161,0.0663418,354
+Sedan,0.421557,0.0698673,179

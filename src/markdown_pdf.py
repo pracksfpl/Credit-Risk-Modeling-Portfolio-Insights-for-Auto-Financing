@@ -62,7 +62,8 @@ def inline(text):
     return text
 
 
-def make_table(lines, styles):
+def make_table(lines, styles, lead=()):
+    """A table kept on one page, together with any lines introducing it."""
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
             for line in lines if not re.fullmatch(r"\|[-| :]+\|", line.strip())]
     # Column widths follow the longest text in each column.
@@ -79,24 +80,33 @@ def make_table(lines, styles):
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
-    return [table, Spacer(1, 9)]
+    return [KeepTogether([*lead, table, Spacer(1, 9)])]
 
 
-def make_image(path, caption, styles, headings=()):
+def make_image(path, caption, styles, lead=()):
     """A figure and its caption, kept together with any headings just above."""
     width, height = ImageReader(str(path)).getSize()
     scale = min(PAGE_WIDTH / width, MAX_IMAGE_HEIGHT / height)
-    return [KeepTogether([*headings,
+    return [KeepTogether([*lead,
                           Image(str(path), width * scale, height * scale),
                           Paragraph(inline(caption), styles["caption"])])]
 
 
-def pop_headings(story):
-    """Remove and return the headings at the end of the story."""
-    headings = []
-    while story and getattr(story[-1], "style", None) is not None             and story[-1].style.name in ("h2", "h3"):
-        headings.insert(0, story.pop())
-    return headings
+def introduces_next(item):
+    """True for headings and for short labels such as "**Results**" or "Note:"."""
+    if not isinstance(item, Paragraph):
+        return False
+    text = item.text.strip()
+    return (item.style.name in ("h2", "h3") or text.endswith(":")
+            or re.fullmatch(r"<b>[^<]*</b>", text) is not None)
+
+
+def pop_lead(story):
+    """Remove and return the lines that introduce whatever comes next."""
+    lead = []
+    while story and introduces_next(story[-1]):
+        lead.insert(0, story.pop())
+    return lead
 
 
 def parse(markdown, base_dir, styles):
@@ -150,14 +160,14 @@ def parse(markdown, base_dir, styles):
         elif image:
             flush()
             story += make_image((base_dir / image.group(2)).resolve(),
-                                image.group(1), styles, pop_headings(story))
+                                image.group(1), styles, pop_lead(story))
         elif line.startswith("|"):
             flush()
             block = []
             while i < len(lines) and lines[i].startswith("|"):
                 block.append(lines[i])
                 i += 1
-            story += make_table(block, styles)
+            story += make_table(block, styles, pop_lead(story))
             continue
         elif re.match(r"(- |\d+\. )", line):
             flush()
@@ -166,6 +176,7 @@ def parse(markdown, base_dir, styles):
             story.append(ListFlowable(
                 [Paragraph(inline(item), styles["body"]) for item in items],
                 bulletType="1" if numbered else "bullet",
+                bulletFormat="%s." if numbered else None,
                 bulletFontSize=9, leftIndent=16))
             continue
         elif line.startswith("> "):

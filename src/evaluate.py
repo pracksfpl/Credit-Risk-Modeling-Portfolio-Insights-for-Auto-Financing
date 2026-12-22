@@ -87,8 +87,9 @@ def bootstrap_auc(y, predictions, n_boot=1000, seed=config.RANDOM_SEED):
 
 
 def score_only_benchmark(train, test):
-    """What you get from the bureau credit score alone."""
-    model = make_pipeline(LogisticRegression(alpha=1.0), ["credit_score"], [])
+    """What you get from the bureau credit score alone (with the same curve)."""
+    model = make_pipeline(LogisticRegression(alpha=1.0), ["credit_score"], [],
+                          splines=["credit_score"])
     model.fit(train[["credit_score"]], train[TARGET])
     return model.predict_proba(test[["credit_score"]])[:, 1]
 
@@ -120,12 +121,13 @@ def population_stability(expected, actual, bins=10):
 
 
 def odds_ratios(train):
-    """Plain (unpenalized) logistic regression for interpretation.
+    """Plain (unpenalized, straight-line) logistic regression for interpretation.
 
     Numeric features are standardized, so each odds ratio is the effect of a
     one standard deviation increase. Categories are compared with the most
     common level.
     """
+    labels = {"credit_score_missing": "No credit score on file", **FEATURE_LABELS}
     x = train[NUMERIC_FEATURES].copy()
     x = x.fillna(x.median())
     x = (x - x.mean()) / x.std()
@@ -134,11 +136,14 @@ def odds_ratios(train):
         common = train[column].mode()[0]
         dummies = pd.get_dummies(train[column], prefix=column, dtype=float)
         x = x.join(dummies.drop(columns=f"{column}_{common}"))
+        for level in train[column].unique():
+            labels[f"{column}_{level}"] = f"{level} (vs. {common})"
     x = sm.add_constant(x)
     fit = sm.Logit(train[TARGET], x).fit(disp=False, maxiter=200)
     interval = fit.conf_int()
     table = pd.DataFrame({
         "term": fit.params.index,
+        "label": [labels.get(term, term) for term in fit.params.index],
         "odds_ratio": np.exp(fit.params.values),
         "ci_low": np.exp(interval[0].values),
         "ci_high": np.exp(interval[1].values),

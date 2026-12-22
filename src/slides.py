@@ -6,18 +6,23 @@ numbers come from the same result files as the report.
 
 import datetime
 
+import pandas as pd
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData, XyChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 from sklearn.metrics import roc_curve
 
 from src import config
+from src.features import NUMERIC_FEATURES
 from src.office import make_reproducible
-from src.results import count, gap_is_meaningful, load_results, money, pct, signed_pct
+from src.report import join_words
+from src.results import (MIN_LOANS, count, gap_is_meaningful, load_results, money,
+                         pct, signed_pct)
 from src.utils import load_processed
 
 OUTPUT_NAME = "auto_loan_credit_risk.pptx"
@@ -32,6 +37,7 @@ WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 PALE = RGBColor(0xF1, 0xF5, 0xFB)
 GRID = RGBColor(0xE7, 0xE7, 0xE7)
 FONT = "Calibri"
+BULLET_INDENT = Inches(0.22)
 
 
 # ---------------------------------------------------------------------------
@@ -66,8 +72,14 @@ def add_text(slide, box, lines, anchor=MSO_ANCHOR.TOP, **style):
 
 
 def add_bullets(slide, box, items, size=18):
-    add_text(slide, box, [f"\u2022  {item}" for item in items], size=size,
-             space_after=12)
+    frame = add_text(slide, box, items, size=size, space_after=12)
+    for paragraph in frame.paragraphs:
+        # A real bullet, so wrapped lines line up under the text.
+        properties = paragraph._p.get_or_add_pPr()
+        properties.set("marL", str(BULLET_INDENT))
+        properties.set("indent", str(-BULLET_INDENT))
+        bullet = properties.makeelement(qn("a:buChar"), {"char": "\u2022"})
+        properties.append(bullet)
 
 
 def add_panel(slide, box, fill=PALE):
@@ -306,11 +318,14 @@ def tier_slide(deck, r):
         ("deep subprime default rate", {"size": 15, "space_after": 18}),
         (f"Subprime tiers are {pct(subprime)} of dollars lent.", {"size": 15}),
     ])
-    add_footnote(slide, "All 15,000 loans; 'No Score' = thin credit file.")
+    add_footnote(slide, f"All {count(r.portfolio['loans'])} loans; 'No Score' = "
+                        "thin credit file.")
 
 
 def shade(value, top=0.6):
-    """Blue ramp for heat tables, with readable text."""
+    """Blue ramp for heat tables, with readable text. Blank cells stay white."""
+    if pd.isna(value):
+        return WHITE, MUTED
     share = min(max(value / top, 0), 1)
     low, high = (0xF2, 0xF8, 0xFE), (0x0E, 0x3D, 0x7E)
     fill = RGBColor(*[int(a + (b - a) * share) for a, b in zip(low, high)])
@@ -328,7 +343,8 @@ def within_tier_slide(deck, r):
         rows = [["Tier", *grid.columns]]
         fills = {}
         for i, (tier, values) in enumerate(grid.iterrows(), start=1):
-            rows.append([tier, *[pct(v, 0) for v in values]])
+            rows.append([tier, *["\u2013" if pd.isna(v) else pct(v, 0)
+                                 for v in values]])
             for j, v in enumerate(values, start=1):
                 fills[(i, j)] = shade(v)
         add_table(slide, (left, 2.3, 5.9, 3.3), rows, [1.7, 1, 1, 1, 1],
@@ -339,7 +355,7 @@ def within_tier_slide(deck, r):
         f"payment under 8% of income, {pct(pti.loc['Prime', '16%+'])} at 16% or "
         f"more. Subprime at 110%+ loan-to-value: "
         f"{pct(ltv.loc['Subprime', '110%+'], 0)}."], size=18)
-    add_footnote(slide, "Some deep subprime cells have fewer than 30 loans.")
+    add_footnote(slide, f"\u2013 = fewer than {MIN_LOANS} loans.")
 
 
 def model_slide(deck, r):
@@ -372,26 +388,29 @@ def model_slide(deck, r):
 
 
 def driver_slide(deck, r):
+    leaders = join_words(label.lower() for label in r.importance["label"].head(3))
     slide = new_slide(
-        deck, "Credit score and affordability are the strongest predictors",
-        "Permutation importance: how much AUC we lose if we scramble a feature.")
+        deck, f"{leaders[0].upper()}{leaders[1:]} matter most",
+        "Permutation importance: how much AUC we lose if we scramble a feature. "
+        "Vehicle depreciation shows up in how much is lost on a default, not in "
+        "how often borrowers default.")
     top = r.importance.head(8).iloc[::-1]
     add_text(slide, (0.6, 1.7, 7.0, 0.45),
              ["Drop in test AUC when a feature is shuffled"], size=18, bold=True)
     add_bar_chart(slide, (0.5, 2.2, 7.4, 4.7), list(top["label"]),
                   {"Importance": top["importance"]}, horizontal=True,
                   number_format="0.00", label_format="0.000")
-    odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
+    # Numeric effects first, then the two largest differences between groups.
+    numeric = r.odds[r.odds["term"].isin(NUMERIC_FEATURES)]
+    groups = r.odds[r.odds["label"].str.contains("vs.", regex=False)].head(2)
+    lines = [f"{row.label} +1 SD: {row.odds_ratio:.2f}x"
+             for row in numeric.head(4).itertuples()]
+    lines += [f"{row.label}: {row.odds_ratio:.2f}x" for row in groups.itertuples()]
     add_panel(slide, (8.3, 1.9, 4.4, 4.8))
     add_text(slide, (8.5, 2.05, 4.0, 4.5), [
-        ("Odds ratios (logistic regression)", {"bold": True, "size": 18}),
-        f"Credit score +1 SD: {odds['credit_score']:.2f}x the odds",
-        f"Payment-to-income +1 SD: {odds['pti_ratio']:.2f}x",
-        f"Debt-to-income +1 SD: {odds['dti_ratio']:.2f}x",
-        f"Months underwater +1 SD: {odds['months_underwater']:.2f}x",
-        f"Gig/contract vs salaried: {odds['employment_type_Gig/Contract']:.2f}x",
-        ("Below 1 lowers risk; above 1 raises it.",
-         {"size": 13, "color": MUTED}),
+        ("Change in the odds of default", {"bold": True, "size": 18}), *lines,
+        ("Above 1x raises risk; below 1x lowers it. SD = standard deviation. "
+         "All significant at p < 0.05.", {"size": 13, "color": MUTED}),
     ], size=16)
 
 
@@ -466,9 +485,7 @@ def pricing_slide(deck, r):
                   label_format="+0.0%;-0.0%")
     add_bullets(slide, (8.2, 3.9, 4.5, 2.9), [
         "Tier rate sheets charge very different risks the same price",
-        f"{count(r.pricing['promo_loans'])} underpriced loans are 0% promos; "
-        f"without them the group still returns "
-        f"{signed_pct(r.pricing['non_promo_return'])}",
+        "0% promotions count at the subsidized rate the lender earns",
         "Fix: reprice or ask for more money down",
     ], size=16)
 
@@ -556,9 +573,8 @@ def recommendation_slide(deck, r):
              f"Subprime at 110%+ LTV defaulted at "
              f"{pct(ltv.loc['Subprime', '110%+'], 0)}"],
             ["Manually review payments of 16%+ of income",
-             f"Prime default rate triples from the lowest band "
-             f"({pct(r.heat_pti.loc['Prime', 'under 8%'])} to "
-             f"{pct(r.heat_pti.loc['Prime', '16%+'])})"],
+             f"Prime defaults: {pct(r.heat_pti.loc['Prime', '16%+'])}, against "
+             f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
             ["Call borrowers at the first late payment",
              f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}"],
             ["Hold reserves for a downturn",
@@ -582,7 +598,8 @@ def limits_slide(deck, r):
         "Every loan was approved, so declined applicants are unknown (reject "
         "inference)",
         "24-month window misses later defaults on long loans",
-        "No unemployment or interest-rate variables",
+        "In 2024 a lender could not yet see how late-2023 loans turned out",
+        "Flat funding cost; no unemployment or interest-rate variables",
     ], size=17)
     add_text(slide, (6.9, 1.75, 5.8, 0.45), ["Next steps"], size=20, bold=True,
              color=BLUE)

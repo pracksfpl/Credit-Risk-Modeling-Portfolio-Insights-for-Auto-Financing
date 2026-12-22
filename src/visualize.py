@@ -8,10 +8,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
-from matplotlib.ticker import FuncFormatter, PercentFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator, PercentFormatter
 from sklearn.metrics import precision_recall_curve, roc_curve
 
 from src import config, finance
+from src.results import MIN_LOANS, heatmap
 from src.utils import load_metrics, load_processed, load_table
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -22,8 +23,6 @@ DIVERGING = LinearSegmentedColormap.from_list(
     "red_blue", ["#c73b3c", "#ec8f8f", "#efefef", "#84b9f3", "#1b64be"])
 MODEL_COLORS = {"Logistic Regression": BLUE, "Random Forest": ORANGE,
                 "Credit score only": AQUA}
-
-PERCENT = PercentFormatter(1.0, decimals=0)
 
 
 def set_style():
@@ -50,8 +49,19 @@ def set_style():
     })
 
 
-def save(fig, name):
-    fig.tight_layout()
+def percent_axis(*axes):
+    """Whole-percent ticks. Steps of 2.5% would be rounded to wrong labels."""
+    for axis in axes:
+        axis.set_major_locator(MaxNLocator("auto", steps=[1, 2, 5, 10]))
+        axis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+
+
+def save(fig, name, note=None):
+    """Save the figure, with an optional small note below the charts."""
+    space = 0.18 / fig.get_figheight() if note else 0
+    fig.tight_layout(rect=(0, space, 1, 1))
+    if note:
+        fig.text(0.99, 0.01, note, ha="right", fontsize=8, color=MUTED)
     fig.savefig(config.FIGURE_DIR / f"{name}.png", metadata={"Software": None})
     plt.close(fig)
 
@@ -62,7 +72,8 @@ def label_bars(ax, bars, values, fmt="{:.1%}", horizontal=False):
             ax.annotate(fmt.format(value),
                         (bar.get_width(), bar.get_y() + bar.get_height() / 2),
                         xytext=(4, 0), textcoords="offset points", va="center",
-                        fontsize=9)
+                        fontsize=9, bbox={"facecolor": "white", "edgecolor": "none",
+                                          "pad": 0.6})
         else:
             ax.annotate(fmt.format(value),
                         (bar.get_x() + bar.get_width() / 2, bar.get_height()),
@@ -79,22 +90,22 @@ def default_by_tier():
     labels = [f"{t}\nn={n:,}" for t, n in zip(table["credit_tier"], table["loans"])]
     bars = ax.bar(labels, table["default_rate"], color=BLUE, width=0.62)
     label_bars(ax, bars, table["default_rate"])
-    ax.yaxis.set_major_formatter(PERCENT)
+    percent_axis(ax.yaxis)
     ax.grid(axis="x", visible=False)
     ax.set_title("24-month default rate by credit tier")
     save(fig, "default_by_tier")
 
 
-def draw_heatmap(ax, grid, counts, title, xlabel):
-    values = grid.set_index("credit_tier")
-    sizes = counts.set_index("credit_tier")
+def draw_heatmap(ax, name, title, xlabel):
+    values = heatmap({key: load_table(key) for key in
+                      (f"heatmap_{name}", f"heatmap_{name}_counts")}, name)
     ax.imshow(values.to_numpy(), cmap=SEQUENTIAL, vmin=0, vmax=0.6, aspect="auto")
     for i in range(values.shape[0]):
         for j in range(values.shape[1]):
-            value, n = values.iat[i, j], sizes.iat[i, j]
-            text = f"{value:.0%}" if n >= 30 else f"{value:.0%}*"
-            ax.text(j, i, text, ha="center", va="center", fontsize=9,
-                    color="white" if value > 0.27 else INK)
+            value = values.iat[i, j]
+            if pd.notna(value):
+                ax.text(j, i, f"{value:.0%}", ha="center", va="center", fontsize=9,
+                        color="white" if value > 0.27 else INK)
     ax.set_xticks(range(values.shape[1]), values.columns)
     ax.set_yticks(range(values.shape[0]), values.index)
     ax.set_xlabel(xlabel)
@@ -107,13 +118,11 @@ def draw_heatmap(ax, grid, counts, title, xlabel):
 
 def risk_heatmaps():
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
-    draw_heatmap(axes[0], load_table("heatmap_pti"), load_table("heatmap_pti_counts"),
-                 "Default rate: tier x payment-to-income", "Payment-to-income")
-    draw_heatmap(axes[1], load_table("heatmap_ltv"), load_table("heatmap_ltv_counts"),
-                 "Default rate: tier x loan-to-value", "Loan-to-value at origination")
-    fig.text(0.99, 0.01, "* fewer than 30 loans", ha="right", fontsize=8,
-             color=MUTED)
-    save(fig, "risk_heatmaps")
+    draw_heatmap(axes[0], "pti", "Default rate: tier x payment-to-income",
+                 "Payment-to-income")
+    draw_heatmap(axes[1], "ltv", "Default rate: tier x loan-to-value",
+                 "Loan-to-value at origination")
+    save(fig, "risk_heatmaps", f"Blank cells have fewer than {MIN_LOANS} loans")
 
 
 def segment_defaults():
@@ -126,13 +135,11 @@ def segment_defaults():
         bars = ax.barh(table[column], table["default_rate"], color=BLUE, height=0.62)
         label_bars(ax, bars, table["default_rate"], horizontal=True)
         ax.axvline(overall, color=MUTED, linewidth=1)
-        ax.xaxis.set_major_formatter(PERCENT)
+        percent_axis(ax.xaxis)
         ax.set_xlim(0, table["default_rate"].max() * 1.2)
         ax.grid(axis="y", visible=False)
         ax.set_title(title)
-    fig.text(0.99, 0.01, "Vertical line = portfolio average", ha="right",
-             fontsize=8, color=MUTED)
-    save(fig, "segment_defaults")
+    save(fig, "segment_defaults", "Vertical line = portfolio average")
 
 
 def negative_equity():
@@ -155,7 +162,7 @@ def negative_equity():
     ax.set_xlim(0, 72)
     ax.set_ylim(0, None)
     ax.legend()
-    ax.set_title("Negative equity: 72-month loan, 5% down, new vehicle")
+    ax.set_title("Negative equity: 72-month loan at 9% APR, 5% down, new vehicle")
     save(fig, "negative_equity")
 
 
@@ -165,7 +172,7 @@ def vintage_curves():
     for (vintage, group), color in zip(table.groupby("vintage"), [BLUE, ORANGE, AQUA]):
         ax.plot(group["month_on_book"], group["cum_default_rate"], color=color,
                 linewidth=2, label=f"{vintage} originations")
-    ax.yaxis.set_major_formatter(PERCENT)
+    percent_axis(ax.yaxis)
     ax.set_xlabel("Months on book")
     ax.set_xlim(1, config.PERFORMANCE_MONTHS)
     ax.set_ylim(0, None)
@@ -199,8 +206,7 @@ def roc_and_precision_recall():
                 title="Precision-recall")
     axes[1].set_ylim(0, None)
     for ax in axes:
-        ax.xaxis.set_major_formatter(PERCENT)
-        ax.yaxis.set_major_formatter(PERCENT)
+        percent_axis(ax.xaxis, ax.yaxis)
         ax.legend(fontsize=8)
     save(fig, "roc_pr_curves")
 
@@ -219,8 +225,7 @@ def calibration():
     ax.plot([0, top], [0, top], color=AXIS, linewidth=1, label="Perfect calibration")
     ax.set(xlim=(0, top), ylim=(0, top), xlabel="Average predicted PD",
            ylabel="Actual default rate", title="Calibration by decile (test)")
-    ax.xaxis.set_major_formatter(PERCENT)
-    ax.yaxis.set_major_formatter(PERCENT)
+    percent_axis(ax.xaxis, ax.yaxis)
     ax.legend()
     save(fig, "calibration")
 
@@ -242,18 +247,7 @@ def feature_importance():
 
 def odds_ratio_plot():
     table = load_table("odds_ratios")
-    table = table[table["p_value"] < 0.10].sort_values("odds_ratio")
-    labels = (table["term"]
-              .str.replace("employment_type_", "Employment: ", regex=False)
-              .str.replace("home_ownership_", "Home: ", regex=False)
-              .str.replace("vehicle_class_", "Vehicle: ", regex=False))
-    pretty = {"pti_ratio": "Payment-to-income", "dti_ratio": "Debt-to-income",
-              "log_income": "Income (log)", "credit_score": "Credit score",
-              "months_underwater": "Months underwater", "ltv": "Loan-to-value",
-              "employment_length_years": "Years at job",
-              "num_delinquencies_2y": "Recent delinquencies",
-              "recent_inquiries": "Recent inquiries"}
-    labels = labels.replace(pretty)
+    table = table[table["p_value"] < 0.05].sort_values("odds_ratio")
     fig, ax = plt.subplots(figsize=(8, 0.34 * len(table) + 1.4))
     positions = np.arange(len(table))
     ax.hlines(positions, table["ci_low"], table["ci_high"], color=BLUE, linewidth=2)
@@ -263,10 +257,10 @@ def odds_ratio_plot():
     ticks = [0.5, 0.75, 1, 1.5, 2, 2.5]
     ax.set_xticks(ticks, [str(t) for t in ticks])
     ax.minorticks_off()
-    ax.set_yticks(positions, labels)
+    ax.set_yticks(positions, table["label"])
     ax.grid(axis="y", visible=False)
     ax.set_xlabel("Odds ratio (95% CI), log scale.  Right of 1 = higher default odds")
-    ax.set_title("Logistic regression effects (p < 0.10)")
+    ax.set_title("Statistically significant effects (p < 0.05)")
     save(fig, "odds_ratios")
 
 
@@ -284,9 +278,9 @@ def decile_chart():
     axes[1].plot([0, 1], [0, 1], color=AXIS, linewidth=1)
     axes[1].set(title="Share of defaults captured",
                 xlabel="Share of loans reviewed, riskiest first")
-    axes[1].xaxis.set_major_formatter(PERCENT)
+    percent_axis(axes[1].xaxis)
     for ax in axes:
-        ax.yaxis.set_major_formatter(PERCENT)
+        percent_axis(ax.yaxis)
     save(fig, "deciles")
 
 
@@ -304,7 +298,7 @@ def loss_concentration():
     label_bars(ax, first, table["share_of_originations"], "{:.0%}")
     label_bars(ax, second, table["share_of_expected_loss"], "{:.0%}")
     ax.set_xticks(x, table["credit_tier"])
-    ax.yaxis.set_major_formatter(PERCENT)
+    percent_axis(ax.yaxis)
     ax.grid(axis="x", visible=False)
     ax.legend()
     ax.set_title("Where the expected loss sits")
@@ -313,7 +307,7 @@ def loss_concentration():
 
 def return_by_tier_and_band():
     table = load_table("tier_by_risk_band")
-    table = table[table["loans"] >= 30]
+    table = table[table["loans"] >= MIN_LOANS]
     tiers = [t for t in config.CREDIT_TIERS if t in set(table["credit_tier"])
              and t != "No Score"]
     bands = sorted(table["risk_band"].unique())
@@ -340,9 +334,8 @@ def return_by_tier_and_band():
     for spine in ax.spines.values():
         spine.set_visible(False)
     ax.set_title("Annual risk-adjusted return: credit tier x model risk band")
-    fig.text(0.99, 0.01, "Cells with fewer than 30 loans are blank", ha="right",
-             fontsize=8, color=MUTED)
-    save(fig, "return_by_tier_band")
+    save(fig, "return_by_tier_band",
+         f"Blank cells have fewer than {MIN_LOANS} loans")
 
 
 def cutoff_tradeoff():
@@ -356,14 +349,12 @@ def cutoff_tradeoff():
         ax.axvline(chosen, color=MUTED, linewidth=1)
         ax.set_title(title)
         ax.set_xlabel("Max PD approved")
-        ax.xaxis.set_major_formatter(PERCENT)
-    axes[0].yaxis.set_major_formatter(PERCENT)
-    axes[1].yaxis.set_major_formatter(PERCENT)
+        percent_axis(ax.xaxis)
+    percent_axis(axes[0].yaxis)
+    percent_axis(axes[1].yaxis)
     axes[2].yaxis.set_major_formatter(
         FuncFormatter(lambda v, _: f"${v / 1e6:,.1f}M"))
-    fig.text(0.99, 0.01, "Vertical line = cutoff chosen on 2022-23 loans",
-             ha="right", fontsize=8, color=MUTED)
-    save(fig, "cutoff_tradeoff")
+    save(fig, "cutoff_tradeoff", "Vertical line = cutoff chosen on 2022-23 loans")
 
 
 def stress_chart():
@@ -376,7 +367,7 @@ def stress_chart():
     label_bars(ax, first, table["base_el_rate"])
     label_bars(ax, second, table["stressed_el_rate"])
     ax.set_xticks(x, table["credit_tier"])
-    ax.yaxis.set_major_formatter(PERCENT)
+    percent_axis(ax.yaxis)
     ax.grid(axis="x", visible=False)
     ax.legend()
     ax.set_title("Expected loss rate under stress")

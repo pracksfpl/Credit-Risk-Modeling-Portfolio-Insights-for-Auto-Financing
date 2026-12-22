@@ -13,7 +13,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | employment_length_years | Years at current job (some missing) |
 | annual_income | Gross annual income, $ |
 | home_ownership | Rent, Mortgage or Own |
-| credit_score | Bureau score, 300-850 (missing for thin files) |
+| credit_score | Bureau score, 300-850 (missing for thin files, which also show almost no credit history) |
 | credit_history_years | Age of oldest credit account |
 | num_delinquencies_2y | Late payments on other accounts, last 2 years |
 | num_open_accounts | Open credit accounts |
@@ -45,7 +45,8 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | loan_amount | Amount financed, $ |
 | down_payment | Cash plus trade-in applied, $ |
 | term_months | 36, 48, 60, 72 or 84 |
-| apr | Annual percentage rate (decimal; 0 for promotional loans) |
+| apr | Annual percentage rate the borrower pays (decimal; 0 for promotional loans) |
+| lender_apr | Rate the lender earns. Equal to apr, except on 0% loans, where the carmaker pays the difference |
 | monthly_payment | Level amortizing payment, $ |
 
 ## payments.csv
@@ -67,7 +68,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | loan_id | Defaulted loan |
 | default_month | Month on book of default |
 | balance_at_default | Balance owed, $ |
-| auction_proceeds | Sale price of repossessed vehicle, $ (0 if not recovered) |
+| auction_proceeds | Sale price of repossessed vehicle, $ (0 if not recovered). Any surplus over the debt and fees goes back to the borrower |
 | collection_costs | Repossession and auction fees, $ |
 
 ## Engineered columns (data/processed/)
@@ -85,6 +86,12 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | credit_tier | Deep Subprime (<=500), Subprime (501-600), Near Prime (601-660), Prime (661-780), Super Prime (781+), No Score |
 | borrower_segment | First-Time Buyer, Retired, Self-Employed / Gig, Hourly Wage, High-Income Salaried ($100k+), Core Salaried |
 | pd | Model probability of default (out-of-fold for training vintages) |
+| lgd | Predicted share of the balance lost on a default (regression on vehicle class and ltv) |
+| ead | Scheduled balance after the typical number of payments made before default, $ |
 | expected_loss | pd x lgd x ead |
+| net_loss | Realized loss on a default after auction and fees, $ (0 if no default) |
+| profit | Realized 24-month profit after funding, servicing, fees and losses, $ |
+| avg_balance_years | Balance outstanding over the window, in dollar-years |
 | break_even_apr | APR at which expected 24-month profit is zero |
+| underpriced | True if lender_apr is below break_even_apr |
 | risk_band | A (<3%), B (3-7%), C (7-15%), D (15-30%), E (30%+) |

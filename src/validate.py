@@ -44,9 +44,12 @@ def validate_tables(tables):
     check((loans["loan_amount"] > 0).all(), "loan amount must be positive")
     check(loans["term_months"].isin(VALID_TERMS).all(), "unexpected loan term")
     check(loans["apr"].between(0, 0.36).all(), "APR outside 0-36%")
+    check((loans["lender_apr"] >= loans["apr"]).all(),
+          "lender earns less than the borrower's APR")
     check((vehicles["market_value"] > 0).all(), "vehicle value must be positive")
     check((payments["amount_paid"] >= 0).all(), "negative payment amount")
     check(payments["days_past_due"].isin(VALID_DPD).all(), "unexpected DPD bucket")
+    check((recoveries["auction_proceeds"] >= 0).all(), "negative auction proceeds")
 
     # Loan math: stored payment must match the amortization formula.
     expected = finance.monthly_payment(loans["loan_amount"], loans["apr"],

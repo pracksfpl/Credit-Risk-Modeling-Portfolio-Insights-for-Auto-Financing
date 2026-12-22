@@ -31,7 +31,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "Expected loss = PD x LGD x EAD. Underpriced = APR below the model's break-even APR",
+                    "value": "Expected loss = PD x LGD x EAD. Underpriced = the lender earns less than the model's break-even APR",
                     "textStyle": {
                       "fontSize": "10pt"
                     }

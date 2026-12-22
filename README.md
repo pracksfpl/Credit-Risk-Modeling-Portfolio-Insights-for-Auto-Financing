@@ -16,16 +16,16 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 | Model (tested on 2024 loans) | AUC | KS | Brier |
 |---|---|---|---|
-| **Logistic Regression** | 0.803 | 0.474 | 0.0534 |
-| Random Forest | 0.801 | 0.483 | 0.0538 |
-| Credit score only | 0.764 | 0.409 | 0.0558 |
+| **Logistic Regression** | 0.774 | 0.416 | 0.0552 |
+| Random Forest | 0.767 | 0.405 | 0.0553 |
+| Credit score only | 0.753 | 0.389 | 0.0556 |
 
-- **Strongest predictors:** credit score, payment-to-income, debt-to-income, months underwater.
-- **Ranking power:** the riskiest 20% of loans hold 63% of defaults.
-- **Pricing:** 10% of 2024 loans were priced below the model's break-even APR and returned -2.8% a year, against +3.2% for the rest.
-- **Concentration:** subprime tiers are 7.5% of dollars lent and 29.6% of expected loss.
-- **Stress test:** expected loss rises from $10.7M to $16.6M.
-- **Early warning:** adding six months of payment history lifts AUC from 0.798 to 0.816 on loans still open.
+- **Strongest predictors:** credit score, debt-to-income, loan-to-value, payment-to-income.
+- **Ranking power:** the riskiest 20% of loans hold 56% of defaults.
+- **Pricing:** 11% of 2024 loans were priced below the model's break-even APR and returned -1.2% a year, against +3.0% for the rest.
+- **Concentration:** subprime tiers are 6.7% of dollars lent and 25.0% of expected loss.
+- **Stress test:** expected loss rises from $11.5M to $17.2M.
+- **Early warning:** adding six months of payment history lifts AUC from 0.768 to 0.791 on loans still open.
 
 <!-- results:end -->
 

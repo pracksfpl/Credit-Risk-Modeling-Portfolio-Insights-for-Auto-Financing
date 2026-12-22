@@ -6,7 +6,7 @@ import pytest
 from src import config
 from src.features import (CATEGORICAL_FEATURES, EARLY_FEATURES, NUMERIC_FEATURES,
                           TARGET, build_features)
-from src.generate_data import generate
+from src.generate_data import MAX_DTI, MAX_PTI, generate
 from src.validate import validate_tables
 
 N = 3_000
@@ -51,10 +51,32 @@ def test_default_rates_look_like_auto_lending(features):
     assert by_tier["Near Prime"] < by_tier["Subprime"]
 
 
-def test_underwriting_cap_and_missing_values(tables, features):
-    assert features["pti_ratio"].max() <= 0.2001
-    assert tables["borrowers"]["credit_score"].isna().any()
+def test_underwriting_limits(features):
+    assert features["pti_ratio"].max() <= MAX_PTI + 0.001
+    assert features["dti_ratio"].max() <= MAX_DTI + 0.001
+    # No one puts down more than their yearly income or finances a new car
+    # that costs less than any real one.
+    assert (features["down_payment"] < features["annual_income"]).all()
+    new_cars = features[features["condition"] == "New"]
+    assert new_cars["market_value"].quantile(0.01) > 15_000
+
+
+def test_thin_files_have_no_score_and_near_prime_rates(tables, features):
     assert tables["borrowers"]["employment_length_years"].isna().any()
+    thin = features[features["credit_tier"] == "No Score"]
+    near = features[features["credit_tier"] == "Near Prime"]
+    assert len(thin) > 0 and thin["credit_history_years"].max() <= 0.5
+    for condition in ["New", "Used"]:
+        rates = [f.loc[f["condition"] == condition, "lender_apr"].mean()
+                 for f in (thin, near)]
+        assert rates[0] == pytest.approx(rates[1], abs=0.02)
+
+
+def test_zero_percent_loans_are_subsidized(tables):
+    loans = tables["loans"]
+    promo = loans["apr"] == 0
+    assert promo.any() and (loans.loc[promo, "lender_apr"] > 0).all()
+    assert (loans.loc[~promo, "lender_apr"] == loans.loc[~promo, "apr"]).all()
 
 
 def test_target_matches_payment_history(tables, features):
@@ -68,7 +90,7 @@ def test_no_outcome_columns_are_used_as_features():
     outcomes = {TARGET, "default_month", "payoff_month", "open_after_early_window"}
     used = set(NUMERIC_FEATURES + CATEGORICAL_FEATURES)
     assert not used & (outcomes | set(EARLY_FEATURES))
-    assert "apr" not in used and "age" not in used
+    assert not used & {"apr", "lender_apr", "age"}
 
 
 def test_early_features_ignore_later_months(tables):

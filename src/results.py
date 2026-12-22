@@ -6,6 +6,8 @@ and another in the presentation.
 
 from types import SimpleNamespace
 
+import pandas as pd
+
 from src import config
 from src.utils import load_metrics, load_table
 
@@ -13,14 +15,16 @@ TABLES = [
     "cv_results", "test_metrics", "deciles", "odds_ratios", "vif",
     "importance_logistic", "importance_forest", "importance_early",
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
-    "segment_vintage", "segment_condition", "heatmap_pti", "heatmap_ltv",
-    "roll_rates", "lgd_by_class", "underwater_by_class", "pricing_test",
+    "segment_vintage", "segment_condition", "heatmap_pti", "heatmap_pti_counts",
+    "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
+    "underwater_by_class", "linearity_check", "backtest_by_tier", "pricing_test",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
 ]
+MIN_LOANS = 30   # rates based on fewer loans than this are not reported
 
 
 def pct(value, digits=1):
-    return f"{value * 100:.{digits}f}%"
+    return "n/a" if pd.isna(value) else f"{value * 100:.{digits}f}%"
 
 
 def signed_pct(value, digits=1):
@@ -40,6 +44,13 @@ def money(value):
 
 def count(value):
     return f"{int(round(value)):,}"
+
+
+def heatmap(tables, name):
+    """Default rates by tier and band, blank where there are too few loans."""
+    rates = tables[f"heatmap_{name}"].set_index("credit_tier")
+    counts = tables[f"heatmap_{name}_counts"].set_index("credit_tier")
+    return rates.where(counts >= MIN_LOANS)
 
 
 def load_results():
@@ -67,10 +78,18 @@ def load_results():
         importance=tables[f"importance_{champion}"],
         tiers=tables["segment_credit_tier"].set_index("credit_tier"),
         lgd=tables["lgd_by_class"].set_index("vehicle_class")["lgd"],
-        heat_pti=tables["heatmap_pti"].set_index("credit_tier"),
-        heat_ltv=tables["heatmap_ltv"].set_index("credit_tier"),
+        heat_pti=heatmap(tables, "pti"),
+        heat_ltv=heatmap(tables, "ltv"),
+        odds=significant_effects(tables["odds_ratios"]),
         author=config.AUTHOR,
     )
+
+
+def significant_effects(odds, level=0.05):
+    """Effects with p below `level`, strongest first in either direction."""
+    keep = odds[odds["p_value"] < level]
+    strength = keep["odds_ratio"].where(keep["odds_ratio"] >= 1, 1 / keep["odds_ratio"])
+    return keep.assign(strength=strength).sort_values("strength", ascending=False)
 
 
 def gap_is_meaningful(results, model_name):

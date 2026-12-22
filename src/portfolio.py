@@ -4,12 +4,16 @@
 * Realized profit from the actual cash flows of each loan
 * Break-even APR: is each loan priced high enough for its risk?
 * Approval cutoff analysis (chosen on training data, checked on test data)
-* Stress test, vintage curves and roll rates
+* Back-test by credit tier, stress test, vintage curves and roll rates
 """
 
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.linear_model import LinearRegression
 from sklearn.metrics import roc_curve
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder
 
 from src import config, finance
 from src.features import TARGET
@@ -25,66 +29,80 @@ STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
 # ---------------------------------------------------------------------------
 # Loss and profit per loan
 # ---------------------------------------------------------------------------
-def fit_loss_assumptions(df, recoveries, price_shock=0.0):
-    """Estimate LGD and EAD from defaults in the training vintages only.
+def loss_on_default(recoveries, price_shock=0.0):
+    """Dollars lost on each default after the auction and fees.
 
-    LGD: share of the balance lost after selling the car and paying fees.
-    EAD: balance at default as a share of the original loan amount.
+    The lender keeps auction money only up to the debt plus its fees; anything
+    above that belongs to the borrower, so a loss can never be negative.
     """
-    train_ids = df.loc[df["vintage"] < config.TEST_VINTAGE,
-                       ["loan_id", "vehicle_class", "term_months", "loan_amount"]]
-    data = recoveries.merge(train_ids, on="loan_id")
-    proceeds = data["auction_proceeds"] * (1 - price_shock)
-    loss = data["balance_at_default"] - proceeds + data["collection_costs"]
-    data["lgd"] = np.clip(loss / data["balance_at_default"], 0, 1)
-    data["ead_ratio"] = data["balance_at_default"] / data["loan_amount"]
-    return (data.groupby("vehicle_class")["lgd"].mean(),
-            data.groupby("term_months")["ead_ratio"].mean())
+    owed = recoveries["balance_at_default"] + recoveries["collection_costs"]
+    proceeds = recoveries["auction_proceeds"] * (1 - price_shock)
+    return (owed - proceeds).clip(lower=0)
 
 
-def expected_loss(df, pd_values, lgd_table, ead_table):
-    lgd = df["vehicle_class"].map(lgd_table)
-    ead = df["term_months"].map(ead_table) * df["loan_amount"]
+def loss_given_default(recoveries, price_shock=0.0):
+    share = loss_on_default(recoveries, price_shock) / recoveries["balance_at_default"]
+    return share.clip(upper=1)
+
+
+def fit_loss_model(df, recoveries, price_shock=0.0):
+    """Learn LGD and EAD from defaults in the training vintages only.
+
+    LGD: linear regression on vehicle class and loan-to-value.
+    EAD: how many payments a defaulting borrower typically makes first.
+    """
+    train = df.loc[df["vintage"] < config.TEST_VINTAGE,
+                   ["loan_id", "vehicle_class", "ltv"]]
+    data = recoveries.merge(train, on="loan_id")
+    lgd_model = Pipeline([
+        ("encode", ColumnTransformer([("class", OneHotEncoder(), ["vehicle_class"])],
+                                     remainder="passthrough")),
+        ("line", LinearRegression()),
+    ]).fit(data[["vehicle_class", "ltv"]], loss_given_default(data, price_shock))
+    # A loan reaches 90 days past due after three missed payments.
+    payments_made = int((data["default_month"] - 3).median())
+    return lgd_model, payments_made
+
+
+def expected_loss(df, pd_values, loss_model):
+    lgd_model, payments_made = loss_model
+    lgd = np.clip(lgd_model.predict(df[["vehicle_class", "ltv"]]), 0, 1)
+    ead = finance.remaining_balance(df["loan_amount"], df["apr"], df["term_months"],
+                                    payments_made)
     return pd_values * lgd * ead, lgd, ead
 
 
 def realized_economics(df, payments, recoveries):
     """What each loan actually earned or lost over the 24-month window.
 
-    profit = cash collected + balance still owed + auction proceeds
-             - amount lent - funding and servicing costs - fees
+    profit = cash collected + carmaker subsidy + balance still owed
+             + auction money kept - amount lent - funding and servicing costs
+             - fees
     """
     p = payments.sort_values(["loan_id", "month_on_book"]).copy()
     start = p.groupby("loan_id")["balance"].shift(1)
-    amounts = df.set_index("loan_id")["loan_amount"]
-    p["start_balance"] = start.fillna(p["loan_id"].map(amounts))
+    terms = df.set_index("loan_id")[["loan_amount", "apr", "lender_apr"]]
+    p["start_balance"] = start.fillna(p["loan_id"].map(terms["loan_amount"]))
 
     by_loan = p.groupby("loan_id").agg(
         collected=("amount_paid", "sum"),
         balance_months=("start_balance", "sum"),
         end_balance=("balance", "last"),
-        end_dpd=("days_past_due", "last"),
     )
-    by_loan = by_loan.join(recoveries.set_index("loan_id")[
-        ["balance_at_default", "auction_proceeds", "collection_costs"]])
-
-    defaulted = by_loan["end_dpd"] >= config.DEFAULT_DPD
-    # A defaulted balance is written off; only the auction money comes back.
-    still_owed = np.where(defaulted, 0.0, by_loan["end_balance"])
-    carry = (config.COST_OF_FUNDS + config.SERVICING_COST) / 12
-    by_loan["profit"] = (
-        by_loan["collected"] + still_owed
-        + by_loan["auction_proceeds"].fillna(0)
-        - by_loan["collection_costs"].fillna(0)
-        - amounts.reindex(by_loan.index)
-        - by_loan["balance_months"] * carry
-        - config.ORIGINATION_COST)
-    by_loan["net_loss"] = np.where(
-        defaulted,
-        by_loan["balance_at_default"].fillna(0)
-        - by_loan["auction_proceeds"].fillna(0)
-        + by_loan["collection_costs"].fillna(0), 0.0)
+    losses = pd.Series(loss_on_default(recoveries).to_numpy(),
+                       index=recoveries["loan_id"], name="net_loss")
+    by_loan = by_loan.join(terms).join(losses).fillna({"net_loss": 0.0})
     by_loan["avg_balance_years"] = by_loan["balance_months"] / 12
+
+    # On 0% promotions the carmaker pays the lender the interest given up.
+    subsidy = (by_loan["lender_apr"] - by_loan["apr"]) * by_loan["avg_balance_years"]
+    # The balance owed at the end counts in full, minus what a default lost.
+    by_loan["profit"] = (
+        by_loan["collected"] + subsidy
+        + by_loan["end_balance"] - by_loan["net_loss"]
+        - by_loan["loan_amount"]
+        - by_loan["avg_balance_years"] * (config.COST_OF_FUNDS + config.SERVICING_COST)
+        - config.ORIGINATION_COST)
     return by_loan[["profit", "net_loss", "avg_balance_years"]]
 
 
@@ -121,8 +139,8 @@ def pricing_table(df):
             "group": label,
             "loans": len(group),
             "share_of_loans": len(group) / len(df),
-            "avg_apr": group["apr"].mean(),
-            "avg_break_even_apr": group["break_even_apr"].median(),
+            "avg_apr": group["lender_apr"].mean(),
+            "median_break_even_apr": group["break_even_apr"].median(),
             "default_rate": group[TARGET].mean(),
             "profit": group["profit"].sum(),
             "annual_return": group["profit"].sum() / group["avg_balance_years"].sum(),
@@ -161,6 +179,16 @@ def segment_summary(df, column):
     table["share_of_originations"] = table["originations"] / table["originations"].sum()
     table["share_of_expected_loss"] = table["expected_loss"] / table["expected_loss"].sum()
     return table.drop(columns="balance_years")
+
+
+def backtest_by_tier(test):
+    """Predicted against actual defaults and losses on the unseen vintage."""
+    return (test.groupby("credit_tier")
+            .agg(loans=("loan_id", "size"), predicted_default=("pd", "mean"),
+                 actual_default=(TARGET, "mean"),
+                 predicted_loss=("expected_loss", "sum"),
+                 actual_loss=("net_loss", "sum"))
+            .reindex(config.CREDIT_TIERS).reset_index())
 
 
 def cutoff_curve(df, cutoffs):
@@ -225,10 +253,10 @@ def heatmap_table(df, row_column, bins, labels, name):
 
 
 def stress_test(df, recoveries):
-    lgd, ead = fit_loss_assumptions(df, recoveries, config.STRESS_PRICE_SHOCK)
+    stressed_model = fit_loss_model(df, recoveries, config.STRESS_PRICE_SHOCK)
     odds = df["pd"] / (1 - df["pd"]) * config.STRESS_ODDS_MULTIPLIER
     stressed_pd = odds / (1 + odds)
-    stressed, _, _ = expected_loss(df, stressed_pd, lgd, ead)
+    stressed, _, _ = expected_loss(df, stressed_pd, stressed_model)
     table = (df.assign(base=df["expected_loss"], stressed=stressed)
              .groupby("credit_tier")[["base", "stressed", "loan_amount"]].sum()
              .reindex(config.CREDIT_TIERS).reset_index())
@@ -244,18 +272,18 @@ def main():
     payments = pd.read_csv(config.RAW_DIR / "payments.csv")
     recoveries = pd.read_csv(config.RAW_DIR / "recoveries.csv")
 
-    lgd_table, ead_table = fit_loss_assumptions(df, recoveries)
+    loss_model = fit_loss_model(df, recoveries)
     df["expected_loss"], df["lgd"], df["ead"] = expected_loss(
-        df, df["pd"], lgd_table, ead_table)
+        df, df["pd"], loss_model)
     df = df.merge(realized_economics(df, payments, recoveries),
                   left_on="loan_id", right_index=True, validate="one_to_one")
-    # Pricing: compare each APR with the model's break-even APR. Loans still
-    # open and never in default show how fast balances actually pay down.
+    # Pricing: compare the rate the lender earns with the model's break-even APR.
+    # Training loans that never defaulted show how fast balances really pay down.
     good = df[(df["vintage"] < config.TEST_VINTAGE) & (df[TARGET] == 0)]
     balance_factor = (good["avg_balance_years"].sum()
                       / scheduled_balance_years(good).sum())
     df["break_even_apr"] = break_even_apr(df, balance_factor)
-    df["underpriced"] = df["apr"] < df["break_even_apr"]
+    df["underpriced"] = df["lender_apr"] < df["break_even_apr"]
 
     df["risk_band"] = pd.cut(
         df["pd"], [0, 0.03, 0.07, 0.15, 0.30, 1],
@@ -281,8 +309,10 @@ def main():
     heatmap_table(df, "ltv", LTV_BINS, LTV_LABELS, "ltv")
     save_table(vintage_curves(df), "vintage_curves")
     save_table(roll_rates(payments), "roll_rates")
-    save_table(pd.DataFrame({"vehicle_class": lgd_table.index,
-                             "lgd": lgd_table.values}), "lgd_by_class")
+    save_table(df.groupby("vehicle_class")
+               .agg(lgd=("lgd", "mean"), default_rate=(TARGET, "mean"),
+                    defaults=(TARGET, "sum"))
+               .reset_index(), "lgd_by_class")
     underwater = (df.groupby("vehicle_class")
                   .agg(avg_months_underwater=("months_underwater", "mean"),
                        share_high_ltv=("ltv", lambda s: (s > 1.0).mean()))
@@ -307,7 +337,7 @@ def main():
     save_table(stress, "stress_test")
 
     # Back-test of the expected-loss method on the unseen vintage.
-    test_defaults = recoveries.merge(test[["loan_id"]], on="loan_id")
+    save_table(backtest_by_tier(test), "backtest_by_tier")
     predicted_loss = test["expected_loss"].sum()
     actual_loss = test["net_loss"].sum()
 
@@ -319,10 +349,6 @@ def main():
     true_neg = int((~confusion_pred & (test[TARGET] == 0)).sum())
 
     above, below = pricing.iloc[0], pricing.iloc[1]
-    # 0% promo loans are always below break-even (the carmaker pays the lender
-    # to offer them), so check that the finding holds without them.
-    subsidized = test["underpriced"] & (test["apr"] == 0)
-    organic = test[test["underpriced"] & (test["apr"] > 0)]
     save_metrics("pricing", {
         "balance_factor": balance_factor,
         "underpriced_share": below["share_of_loans"],
@@ -334,11 +360,7 @@ def main():
         "priced_default_rate": above["default_rate"],
         "priced_profit": above["profit"],
         "underpriced_share_all": df["underpriced"].mean(),
-        "promo_loans": int(subsidized.sum()),
-        "non_promo_loans": len(organic),
-        "non_promo_default_rate": organic[TARGET].mean(),
-        "non_promo_return": (organic["profit"].sum()
-                             / organic["avg_balance_years"].sum()),
+        "promo_loans": int((df["apr"] == 0).sum()),
     })
 
     total = df["loan_amount"].sum()
@@ -356,15 +378,15 @@ def main():
         "net_loss": df["net_loss"].sum(),
         "profit": df["profit"].sum(),
         "annual_return": df["profit"].sum() / df["avg_balance_years"].sum(),
-        "avg_lgd": float(recoveries.merge(df[["loan_id"]], on="loan_id")
-                         .eval("(balance_at_default - auction_proceeds + collection_costs)"
-                               " / balance_at_default").clip(0, 1).mean()),
+        "avg_lgd": loss_given_default(recoveries).mean(),
+        "lgd_per_10pt_ltv": loss_model[0]["line"].coef_[-1] / 10,
+        "payments_before_default": loss_model[1],
         "subprime_share_of_originations": df.loc[risky, "loan_amount"].sum() / total,
         "subprime_share_of_expected_loss": (df.loc[risky, "expected_loss"].sum()
                                             / df["expected_loss"].sum()),
         "test_predicted_loss": predicted_loss,
         "test_actual_loss": actual_loss,
-        "test_defaults": len(test_defaults),
+        "test_defaults": int(test[TARGET].sum()),
         "stress_base_el": stress_totals["base_el"],
         "stress_el": stress_totals["stressed_el"],
         "stress_increase": stress_totals["stressed_el"] / stress_totals["base_el"] - 1,
