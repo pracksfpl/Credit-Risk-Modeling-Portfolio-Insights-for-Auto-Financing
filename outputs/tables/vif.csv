@@ -1,0 +1,17 @@
+feature,vif
+months_underwater,3.15527
+credit_score,3.01971
+pti_ratio,2.96976
+vehicle_age_years,2.58178
+log_income,2.31954
+ltv,2.1013
+depreciation_rate,1.94724
+term_months,1.80434
+revolving_utilization,1.61042
+num_delinquencies_2y,1.50892
+dti_ratio,1.3669
+recent_inquiries,1.25153
+credit_history_years,1.23836
+first_time_buyer,1.06743
+num_open_accounts,1.04962
+employment_length_years,1.02091

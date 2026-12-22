@@ -1,0 +1,5 @@
+stage,model,cv_auc,cv_auc_std,cv_log_loss,best_params
+origination,Logistic Regression,0.779343,0.00796393,0.225987,{'alpha': 100}
+origination,Random Forest,0.779064,0.00636908,0.226887,"{'max_features': 0.3, 'min_samples_leaf': 50}"
+early,Logistic Regression,0.80045,0.0279558,0.209683,{'alpha': 100}
+early,Random Forest,0.798865,0.0282352,0.209913,"{'max_features': 0.3, 'min_samples_leaf': 25}"

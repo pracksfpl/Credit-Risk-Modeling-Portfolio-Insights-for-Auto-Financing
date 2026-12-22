@@ -1,0 +1,22 @@
+feature,label,importance,std
+credit_score,Credit score,0.055966,0.00870198
+pti_ratio,Payment-to-income,0.0180321,0.00411656
+dti_ratio,Debt-to-income,0.0140672,0.00434299
+months_underwater,Months underwater,0.00494458,0.00237689
+employment_length_years,Years at job,0.00340626,0.00121685
+ltv,Loan-to-value,0.00331335,0.00236869
+employment_type,Employment type,0.00319676,0.00121586
+revolving_utilization,Card utilization,0.00223792,0.00146844
+recent_inquiries,Recent credit inquiries,0.00208435,0.00104499
+num_delinquencies_2y,"Delinquencies, last 2 years",0.00181124,0.00117477
+credit_history_years,Credit history length,0.00105218,0.000749506
+home_ownership,Home ownership,0.000677917,0.000875646
+term_months,Loan term,0.000431679,0.000376678
+num_open_accounts,Open accounts,0.000330906,0.00034635
+vehicle_class,Vehicle class,0.000228513,0.000379416
+channel,Dealer vs. direct,0.000131028,0.000202148
+first_time_buyer,First-time buyer,3.37815e-05,3.98283e-05
+vehicle_age_years,Vehicle age,-3.25427e-05,7.07376e-05
+log_income,Annual income (log),-0.000142797,0.000405102
+depreciation_rate,Depreciation rate,-0.000782739,0.000768105
+condition,New vs. used,-0.00149024,0.000893408

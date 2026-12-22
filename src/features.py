@@ -21,10 +21,9 @@ NUMERIC_FEATURES = [
     "credit_score", "log_income", "employment_length_years",
     "credit_history_years", "num_delinquencies_2y", "num_open_accounts",
     "recent_inquiries", "revolving_utilization", "first_time_buyer",
-    "loan_amount", "term_months",
+    "term_months",
     "pti_ratio", "dti_ratio", "ltv",
-    "vehicle_age_years", "depreciation_rate", "projected_ltv_24m",
-    "months_underwater",
+    "vehicle_age_years", "depreciation_rate", "months_underwater",
 ]
 CATEGORICAL_FEATURES = [
     "employment_type", "home_ownership", "vehicle_class", "condition", "channel",
@@ -35,6 +34,8 @@ EARLY_FEATURES = ["early_late_months", "early_max_dpd", "early_paid_ratio"]
 #   age  - protected under the Equal Credit Opportunity Act
 #   apr  - set *by* the lender's own risk view, so using it would be circular
 #   down_payment_pct - nearly the mirror image of ltv (correlation -0.90)
+#   loan_amount and projected_ltv_24m - mostly duplicated PTI/income and
+#       months_underwater (variance inflation factors of 8 and 19)
 
 
 def load_raw():

@@ -1,0 +1,397 @@
+"""Turn default probabilities into portfolio decisions.
+
+* Expected loss  = PD x LGD x EAD
+* Realized profit from the actual cash flows of each loan
+* Break-even APR: is each loan priced high enough for its risk?
+* Approval cutoff analysis (chosen on training data, checked on test data)
+* Stress test, vintage curves and roll rates
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import roc_curve
+
+from src import config, finance
+from src.features import TARGET
+from src.utils import load_processed, save_metrics, save_table
+
+PTI_BINS = [0, 0.08, 0.12, 0.16, 1]
+PTI_LABELS = ["under 8%", "8-12%", "12-16%", "16%+"]
+LTV_BINS = [0, 0.80, 0.95, 1.10, 10]
+LTV_LABELS = ["under 80%", "80-95%", "95-110%", "110%+"]
+STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
+
+
+# ---------------------------------------------------------------------------
+# Loss and profit per loan
+# ---------------------------------------------------------------------------
+def fit_loss_assumptions(df, recoveries, price_shock=0.0):
+    """Estimate LGD and EAD from defaults in the training vintages only.
+
+    LGD: share of the balance lost after selling the car and paying fees.
+    EAD: balance at default as a share of the original loan amount.
+    """
+    train_ids = df.loc[df["vintage"] < config.TEST_VINTAGE,
+                       ["loan_id", "vehicle_class", "term_months", "loan_amount"]]
+    data = recoveries.merge(train_ids, on="loan_id")
+    proceeds = data["auction_proceeds"] * (1 - price_shock)
+    loss = data["balance_at_default"] - proceeds + data["collection_costs"]
+    data["lgd"] = np.clip(loss / data["balance_at_default"], 0, 1)
+    data["ead_ratio"] = data["balance_at_default"] / data["loan_amount"]
+    return (data.groupby("vehicle_class")["lgd"].mean(),
+            data.groupby("term_months")["ead_ratio"].mean())
+
+
+def expected_loss(df, pd_values, lgd_table, ead_table):
+    lgd = df["vehicle_class"].map(lgd_table)
+    ead = df["term_months"].map(ead_table) * df["loan_amount"]
+    return pd_values * lgd * ead, lgd, ead
+
+
+def realized_economics(df, payments, recoveries):
+    """What each loan actually earned or lost over the 24-month window.
+
+    profit = cash collected + balance still owed + auction proceeds
+             - amount lent - funding and servicing costs - fees
+    """
+    p = payments.sort_values(["loan_id", "month_on_book"]).copy()
+    start = p.groupby("loan_id")["balance"].shift(1)
+    amounts = df.set_index("loan_id")["loan_amount"]
+    p["start_balance"] = start.fillna(p["loan_id"].map(amounts))
+
+    by_loan = p.groupby("loan_id").agg(
+        collected=("amount_paid", "sum"),
+        balance_months=("start_balance", "sum"),
+        end_balance=("balance", "last"),
+        end_dpd=("days_past_due", "last"),
+    )
+    by_loan = by_loan.join(recoveries.set_index("loan_id")[
+        ["balance_at_default", "auction_proceeds", "collection_costs"]])
+
+    defaulted = by_loan["end_dpd"] >= config.DEFAULT_DPD
+    # A defaulted balance is written off; only the auction money comes back.
+    still_owed = np.where(defaulted, 0.0, by_loan["end_balance"])
+    carry = (config.COST_OF_FUNDS + config.SERVICING_COST) / 12
+    by_loan["profit"] = (
+        by_loan["collected"] + still_owed
+        + by_loan["auction_proceeds"].fillna(0)
+        - by_loan["collection_costs"].fillna(0)
+        - amounts.reindex(by_loan.index)
+        - by_loan["balance_months"] * carry
+        - config.ORIGINATION_COST)
+    by_loan["net_loss"] = np.where(
+        defaulted,
+        by_loan["balance_at_default"].fillna(0)
+        - by_loan["auction_proceeds"].fillna(0)
+        + by_loan["collection_costs"].fillna(0), 0.0)
+    by_loan["avg_balance_years"] = by_loan["balance_months"] / 12
+    return by_loan[["profit", "net_loss", "avg_balance_years"]]
+
+
+def scheduled_balance_years(df):
+    """Average balance outstanding over 24 months if every payment is on time."""
+    months = np.arange(0, config.PERFORMANCE_MONTHS)
+    balance = finance.remaining_balance(
+        df["loan_amount"].to_numpy()[:, None], df["apr"].to_numpy()[:, None],
+        df["term_months"].to_numpy()[:, None], months)
+    return balance.sum(axis=1) / 12
+
+
+def break_even_apr(df, balance_factor):
+    """APR at which expected 24-month profit would be exactly zero.
+
+        APR x balance = funding + servicing + expected loss + origination cost
+
+    `balance_factor` (estimated on training loans) shrinks the scheduled
+    balance for early payoffs. A defaulting loan stops paying about halfway
+    through the window on average, hence the (1 - PD / 2).
+    """
+    balance = (scheduled_balance_years(df) * balance_factor
+               * (1 - 0.5 * df["pd"].to_numpy()))
+    costs = df["expected_loss"].to_numpy() + config.ORIGINATION_COST
+    return config.COST_OF_FUNDS + config.SERVICING_COST + costs / balance
+
+
+def pricing_table(df):
+    """Realized results for loans priced above and below break-even."""
+    rows = []
+    for label, group in [("Priced above break-even", df[~df["underpriced"]]),
+                         ("Priced below break-even", df[df["underpriced"]])]:
+        rows.append({
+            "group": label,
+            "loans": len(group),
+            "share_of_loans": len(group) / len(df),
+            "avg_apr": group["apr"].mean(),
+            "avg_break_even_apr": group["break_even_apr"].median(),
+            "default_rate": group[TARGET].mean(),
+            "profit": group["profit"].sum(),
+            "annual_return": group["profit"].sum() / group["avg_balance_years"].sum(),
+        })
+    return pd.DataFrame(rows)
+
+
+def ks_threshold(y, p):
+    """Cutoff that best separates defaulters from non-defaulters."""
+    false_pos, true_pos, thresholds = roc_curve(y, p)
+    return float(thresholds[np.argmax(true_pos - false_pos)])
+
+
+# ---------------------------------------------------------------------------
+# Summaries
+# ---------------------------------------------------------------------------
+def segment_summary(df, column):
+    grouped = df.groupby(column, observed=True)
+    table = grouped.agg(
+        loans=("loan_id", "size"),
+        originations=("loan_amount", "sum"),
+        default_rate=(TARGET, "mean"),
+        avg_pd=("pd", "mean"),
+        avg_apr=("apr", "mean"),
+        avg_ltv=("ltv", "mean"),
+        avg_pti=("pti_ratio", "mean"),
+        expected_loss=("expected_loss", "sum"),
+        net_loss=("net_loss", "sum"),
+        profit=("profit", "sum"),
+        balance_years=("avg_balance_years", "sum"),
+    ).reset_index()
+    table["el_rate"] = table["expected_loss"] / table["originations"]
+    table["loss_rate"] = table["net_loss"] / table["originations"]
+    # Annual profit per dollar of average balance outstanding.
+    table["annual_return"] = table["profit"] / table["balance_years"]
+    table["share_of_originations"] = table["originations"] / table["originations"].sum()
+    table["share_of_expected_loss"] = table["expected_loss"] / table["expected_loss"].sum()
+    return table.drop(columns="balance_years")
+
+
+def cutoff_curve(df, cutoffs):
+    """Approve only loans with PD at or below each cutoff."""
+    rows = []
+    for cutoff in cutoffs:
+        approved = df[df["pd"] <= cutoff]
+        if approved.empty:
+            continue
+        rows.append({
+            "cutoff": cutoff,
+            "approval_rate": len(approved) / len(df),
+            "bad_rate": approved[TARGET].mean(),
+            "profit": approved["profit"].sum(),
+            "profit_per_application": approved["profit"].sum() / len(df),
+            "net_loss": approved["net_loss"].sum(),
+            "annual_return": (approved["profit"].sum()
+                              / approved["avg_balance_years"].sum()),
+        })
+    return pd.DataFrame(rows)
+
+
+def vintage_curves(df):
+    """Cumulative default rate by months since origination, per vintage."""
+    rows = []
+    for vintage, group in df.groupby("vintage"):
+        for month in range(1, config.PERFORMANCE_MONTHS + 1):
+            rows.append({
+                "vintage": vintage, "month_on_book": month,
+                "cum_default_rate": (group["default_month"] <= month).mean()})
+    return pd.DataFrame(rows)
+
+
+def roll_rates(payments):
+    """Where does a loan in each delinquency bucket go the next month?"""
+    p = payments.sort_values(["loan_id", "month_on_book"]).copy()
+    p["state"] = (p["days_past_due"] // 30).astype(int)
+    p.loc[p["paid_off"] == 1, "state"] = 4
+    p["next_state"] = p.groupby("loan_id")["state"].shift(-1)
+    moves = p.dropna(subset=["next_state"])
+    matrix = pd.crosstab(moves["state"], moves["next_state"].astype(int),
+                         normalize="index")
+    matrix = matrix.reindex(index=[0, 1, 2], columns=range(5), fill_value=0)
+    matrix.index = STATE_NAMES[:3]
+    matrix.columns = STATE_NAMES
+    matrix.index.name = "from"
+    return matrix.reset_index()
+
+
+def heatmap_table(df, row_column, bins, labels, name):
+    banded = df.assign(band=pd.cut(df[row_column], bins, labels=labels))
+    tiers = [t for t in config.CREDIT_TIERS if t != "No Score"]
+    grid = banded[banded["credit_tier"].isin(tiers)].pivot_table(
+        index="credit_tier", columns="band", values=TARGET,
+        aggfunc="mean", observed=False).reindex(tiers)
+    counts = banded[banded["credit_tier"].isin(tiers)].pivot_table(
+        index="credit_tier", columns="band", values=TARGET,
+        aggfunc="size", observed=False).reindex(tiers)
+    save_table(grid.reset_index(), f"heatmap_{name}")
+    save_table(counts.reset_index(), f"heatmap_{name}_counts")
+    return grid, counts
+
+
+def stress_test(df, recoveries):
+    lgd, ead = fit_loss_assumptions(df, recoveries, config.STRESS_PRICE_SHOCK)
+    odds = df["pd"] / (1 - df["pd"]) * config.STRESS_ODDS_MULTIPLIER
+    stressed_pd = odds / (1 + odds)
+    stressed, _, _ = expected_loss(df, stressed_pd, lgd, ead)
+    table = (df.assign(base=df["expected_loss"], stressed=stressed)
+             .groupby("credit_tier")[["base", "stressed", "loan_amount"]].sum()
+             .reindex(config.CREDIT_TIERS).reset_index())
+    table["base_el_rate"] = table["base"] / table["loan_amount"]
+    table["stressed_el_rate"] = table["stressed"] / table["loan_amount"]
+    totals = {"base_el": table["base"].sum(), "stressed_el": table["stressed"].sum()}
+    return table.drop(columns="loan_amount"), totals
+
+
+def main():
+    df = load_processed("model_dataset").merge(
+        load_processed("scores"), on="loan_id", validate="one_to_one")
+    payments = pd.read_csv(config.RAW_DIR / "payments.csv")
+    recoveries = pd.read_csv(config.RAW_DIR / "recoveries.csv")
+
+    lgd_table, ead_table = fit_loss_assumptions(df, recoveries)
+    df["expected_loss"], df["lgd"], df["ead"] = expected_loss(
+        df, df["pd"], lgd_table, ead_table)
+    df = df.merge(realized_economics(df, payments, recoveries),
+                  left_on="loan_id", right_index=True, validate="one_to_one")
+    # Pricing: compare each APR with the model's break-even APR. Loans still
+    # open and never in default show how fast balances actually pay down.
+    good = df[(df["vintage"] < config.TEST_VINTAGE) & (df[TARGET] == 0)]
+    balance_factor = (good["avg_balance_years"].sum()
+                      / scheduled_balance_years(good).sum())
+    df["break_even_apr"] = break_even_apr(df, balance_factor)
+    df["underpriced"] = df["apr"] < df["break_even_apr"]
+
+    df["risk_band"] = pd.cut(
+        df["pd"], [0, 0.03, 0.07, 0.15, 0.30, 1],
+        labels=["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"])
+
+    tier_band = (df.groupby(["credit_tier", "risk_band"], observed=True)
+                 .agg(loans=("loan_id", "size"), default_rate=(TARGET, "mean"),
+                      avg_apr=("apr", "mean"), profit=("profit", "sum"),
+                      balance_years=("avg_balance_years", "sum"))
+                 .reset_index())
+    tier_band["annual_return"] = tier_band["profit"] / tier_band["balance_years"]
+    save_table(tier_band.drop(columns="balance_years"), "tier_by_risk_band")
+
+    for column in ["credit_tier", "vehicle_class", "borrower_segment",
+                   "condition", "term_months", "vintage", "risk_band"]:
+        table = segment_summary(df, column)
+        if column == "credit_tier":
+            table = (table.set_index(column).reindex(config.CREDIT_TIERS)
+                     .dropna(how="all").reset_index())
+        save_table(table, f"segment_{column}")
+
+    heatmap_table(df, "pti_ratio", PTI_BINS, PTI_LABELS, "pti")
+    heatmap_table(df, "ltv", LTV_BINS, LTV_LABELS, "ltv")
+    save_table(vintage_curves(df), "vintage_curves")
+    save_table(roll_rates(payments), "roll_rates")
+    save_table(pd.DataFrame({"vehicle_class": lgd_table.index,
+                             "lgd": lgd_table.values}), "lgd_by_class")
+    underwater = (df.groupby("vehicle_class")
+                  .agg(avg_months_underwater=("months_underwater", "mean"),
+                       share_high_ltv=("ltv", lambda s: (s > 1.0).mean()))
+                  .reset_index())
+    save_table(underwater, "underwater_by_class")
+
+    # Approval cutoff: pick on training vintages, then report on the test vintage.
+    cutoffs = np.round(np.arange(0.02, 0.805, 0.01), 2)
+    train = df[df["vintage"] < config.TEST_VINTAGE]
+    test = df[df["vintage"] == config.TEST_VINTAGE]
+    train_curve = cutoff_curve(train, cutoffs)
+    test_curve = cutoff_curve(test, cutoffs)
+    best = float(train_curve.loc[train_curve["profit"].idxmax(), "cutoff"])
+    save_table(train_curve, "cutoff_train")
+    save_table(test_curve, "cutoff_test")
+    at_best = test_curve.loc[(test_curve["cutoff"] - best).abs().idxmin()]
+
+    pricing = pricing_table(test)
+    save_table(pricing, "pricing_test")
+
+    stress, stress_totals = stress_test(df, recoveries)
+    save_table(stress, "stress_test")
+
+    # Back-test of the expected-loss method on the unseen vintage.
+    test_defaults = recoveries.merge(test[["loan_id"]], on="loan_id")
+    predicted_loss = test["expected_loss"].sum()
+    actual_loss = test["net_loss"].sum()
+
+    flag_cutoff = ks_threshold(train[TARGET], train["pd"])
+    confusion_pred = test["pd"] >= flag_cutoff
+    true_pos = int((confusion_pred & (test[TARGET] == 1)).sum())
+    false_pos = int((confusion_pred & (test[TARGET] == 0)).sum())
+    false_neg = int((~confusion_pred & (test[TARGET] == 1)).sum())
+    true_neg = int((~confusion_pred & (test[TARGET] == 0)).sum())
+
+    above, below = pricing.iloc[0], pricing.iloc[1]
+    # 0% promo loans are always below break-even (the carmaker pays the lender
+    # to offer them), so check that the finding holds without them.
+    subsidized = test["underpriced"] & (test["apr"] == 0)
+    organic = test[test["underpriced"] & (test["apr"] > 0)]
+    save_metrics("pricing", {
+        "balance_factor": balance_factor,
+        "underpriced_share": below["share_of_loans"],
+        "underpriced_loans": int(below["loans"]),
+        "underpriced_default_rate": below["default_rate"],
+        "underpriced_return": below["annual_return"],
+        "underpriced_profit": below["profit"],
+        "priced_return": above["annual_return"],
+        "priced_default_rate": above["default_rate"],
+        "priced_profit": above["profit"],
+        "underpriced_share_all": df["underpriced"].mean(),
+        "promo_loans": int(subsidized.sum()),
+        "non_promo_loans": len(organic),
+        "non_promo_default_rate": organic[TARGET].mean(),
+        "non_promo_return": (organic["profit"].sum()
+                             / organic["avg_balance_years"].sum()),
+    })
+
+    total = df["loan_amount"].sum()
+    risky = df["credit_tier"].isin(["Deep Subprime", "Subprime"])
+    save_metrics("portfolio", {
+        "loans": len(df),
+        "originations": total,
+        "default_rate": df[TARGET].mean(),
+        "defaults": int(df[TARGET].sum()),
+        "avg_credit_score": df["credit_score"].mean(),
+        "avg_apr": df["apr"].mean(),
+        "avg_loan": df["loan_amount"].mean(),
+        "expected_loss": df["expected_loss"].sum(),
+        "el_rate": df["expected_loss"].sum() / total,
+        "net_loss": df["net_loss"].sum(),
+        "profit": df["profit"].sum(),
+        "annual_return": df["profit"].sum() / df["avg_balance_years"].sum(),
+        "avg_lgd": float(recoveries.merge(df[["loan_id"]], on="loan_id")
+                         .eval("(balance_at_default - auction_proceeds + collection_costs)"
+                               " / balance_at_default").clip(0, 1).mean()),
+        "subprime_share_of_originations": df.loc[risky, "loan_amount"].sum() / total,
+        "subprime_share_of_expected_loss": (df.loc[risky, "expected_loss"].sum()
+                                            / df["expected_loss"].sum()),
+        "test_predicted_loss": predicted_loss,
+        "test_actual_loss": actual_loss,
+        "test_defaults": len(test_defaults),
+        "stress_base_el": stress_totals["base_el"],
+        "stress_el": stress_totals["stressed_el"],
+        "stress_increase": stress_totals["stressed_el"] / stress_totals["base_el"] - 1,
+    })
+    save_metrics("cutoff", {
+        "best_cutoff": best,
+        "test_approval_rate": at_best["approval_rate"],
+        "test_bad_rate": at_best["bad_rate"],
+        "test_base_bad_rate": test[TARGET].mean(),
+        "test_profit": at_best["profit"],
+        "test_profit_approve_all": test["profit"].sum(),
+        "flag_cutoff": flag_cutoff,
+        "flag_rate": confusion_pred.mean(),
+        "true_positives": true_pos, "false_positives": false_pos,
+        "false_negatives": false_neg, "true_negatives": true_neg,
+        "recall": true_pos / max(true_pos + false_neg, 1),
+        "precision": true_pos / max(true_pos + false_pos, 1),
+    })
+
+    df.to_csv(config.PROCESSED_DIR / "loan_portfolio.csv", index=False)
+    print(f"  expected loss ${df['expected_loss'].sum():,.0f} "
+          f"({df['expected_loss'].sum() / total:.2%} of originations)")
+    print(f"  test vintage: predicted loss ${predicted_loss:,.0f}, "
+          f"actual ${actual_loss:,.0f}")
+    print(f"  best cutoff PD <= {best:.0%}, approval {at_best['approval_rate']:.1%}")
+    print(pricing.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
