@@ -10,11 +10,8 @@
 import numpy as np
 import pandas as pd
 from scipy.stats import chi2_contingency
-from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import confusion_matrix, roc_curve
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
 
 from src import config, finance
 from src.features import TARGET
@@ -30,6 +27,7 @@ RISK_LABELS = ["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"]
 MARGIN_BINS = [-1, -0.01, 0, 0.01, 0.02, 0.04, 1]
 MARGIN_LABELS = ["-1 or less", "-1 to 0", "0 to 1", "1 to 2", "2 to 4", "4 or more"]
 STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
+MISSED_PAYMENTS = config.DEFAULT_DPD // 30    # behind every default
 
 
 # ---------------------------------------------------------------------------
@@ -52,23 +50,28 @@ def loss_given_default(recoveries, price_shock=0.0):
     return loss_on_default(recoveries, price_shock) / recoveries["balance_at_default"]
 
 
-def fit_loss_model(df, recoveries, price_shock=0.0):
-    """Learn LGD and EAD from defaults in the training vintages only.
+def position_at_default(df, month):
+    """What a loan still owes if it defaults in `month`, in dollars and as a share of
+    what the car should be worth by then."""
+    balance = finance.remaining_balance(df["loan_amount"], df["apr"], df["term_months"],
+                                        month - MISSED_PAYMENTS)
+    value = finance.projected_value(df["market_value"], df["vehicle_class"],
+                                    df["vehicle_age_years"], month)
+    return balance, balance / value
 
-    LGD: linear regression on vehicle class and loan-to-value.
-    EAD: how many payments a defaulting borrower typically makes first.
+
+def fit_loss_model(df, recoveries, price_shock=0.0):
+    """Learn from defaults in the training vintages only.
+
+    Returns the typical month of default, and a line that predicts LGD from the
+    loan-to-value expected in that month.
     """
-    train = df.loc[df["vintage"] < config.TEST_VINTAGE,
-                   ["loan_id", "vehicle_class", "ltv"]]
+    train = df[df["vintage"] < config.TEST_VINTAGE].drop(columns="default_month")
     data = recoveries.merge(train, on="loan_id")
-    lgd_model = Pipeline([
-        ("encode", ColumnTransformer([("class", OneHotEncoder(), ["vehicle_class"])],
-                                     remainder="passthrough")),
-        ("line", LinearRegression()),
-    ]).fit(data[["vehicle_class", "ltv"]], loss_given_default(data, price_shock))
-    # A loan reaches 90 days past due after three missed payments.
-    payments_made = int((data["default_month"] - 3).median())
-    return lgd_model, payments_made
+    month = int(data["default_month"].median())
+    _, ltv = position_at_default(data, month)
+    line = LinearRegression().fit(ltv[:, None], loss_given_default(data, price_shock))
+    return month, line
 
 
 def multiply_odds(pd_values, factor):
@@ -78,11 +81,12 @@ def multiply_odds(pd_values, factor):
 
 
 def expected_loss(df, pd_values, loss_model):
-    lgd_model, payments_made = loss_model
-    lgd = np.clip(lgd_model.predict(df[["vehicle_class", "ltv"]]), 0, 1)
-    ead = finance.remaining_balance(df["loan_amount"], df["apr"], df["term_months"],
-                                    payments_made)
-    return pd_values * lgd * ead, lgd, ead
+    """PD x LGD x EAD for every loan, with its parts."""
+    month, line = loss_model
+    ead, ltv = position_at_default(df, month)
+    lgd = np.clip(line.predict(ltv[:, None]), 0, 1)
+    return pd.DataFrame({"ltv_at_default": ltv, "lgd": lgd, "ead": ead,
+                         "expected_loss": pd_values * lgd * ead}, index=df.index)
 
 
 def realized_economics(df, payments, recoveries):
@@ -149,7 +153,7 @@ def score_loans(df, payments, recoveries):
     Also returns the loss model and the balance factor, which the report quotes.
     """
     loss_model = fit_loss_model(df, recoveries)
-    df["expected_loss"], df["lgd"], df["ead"] = expected_loss(df, df["pd"], loss_model)
+    df = df.join(expected_loss(df, df["pd"], loss_model))
     df = df.merge(realized_economics(df, payments, recoveries),
                   left_on="loan_id", right_index=True, validate="one_to_one")
     # Training loans that never defaulted show how fast balances really pay down.
@@ -229,20 +233,23 @@ def funding_sensitivity(df, rates=(0.025, 0.035, 0.045, 0.055)):
 
 
 def example_pair(df):
-    """Two prime new-car loans at the same rate, one low risk and one high.
+    """Two prime new-car loans that look alike to the lender but not to the model.
 
-    From each risk band, take the loan whose APR is closest to the typical
-    (median) rate for prime new-car loans.
+    One is low risk. The other is high risk and priced below break-even. Of all such
+    pairs, take the one with the closest credit scores and APRs.
     """
     prime = df[(df["credit_tier"] == "Prime") & (df["condition"] == "New")
                & (df["apr"] > 0)]
-    distance = (prime["apr"] - prime["apr"].median()).abs()
-    picks = [distance[prime["risk_band"] == band].idxmin()
-             for band in ("A (<3%)", "C (7-15%)")]
-    return prime.loc[picks, [
-        "loan_id", "credit_score", "employment_type", "vehicle_class", "loan_amount",
-        "term_months", "ltv", "pti_ratio", "apr", "pd", "lgd", "ead", "expected_loss",
-        "break_even_apr", TARGET]]
+    low = prime[prime["risk_band"] == "A (<3%)"]
+    high = prime[(prime["risk_band"] == "C (7-15%)") & prime["underpriced"]]
+    pairs = low.merge(high, how="cross", suffixes=("_low", "_high"))
+    distance = sum((pairs[f"{c}_low"] - pairs[f"{c}_high"]).abs() / prime[c].std()
+                   for c in ("credit_score", "apr"))
+    closest = pairs.loc[distance.idxmin(), ["loan_id_low", "loan_id_high"]]
+    return df.set_index("loan_id", drop=False).loc[closest, [
+        "loan_id", "credit_score", "vehicle_class", "loan_amount", "term_months", "ltv",
+        "dti_ratio", "apr", "pd", "lgd", "ead", "expected_loss", "break_even_apr",
+        TARGET]]
 
 
 def ks_threshold(y, p):
@@ -333,6 +340,24 @@ def roll_rates(payments):
     return matrix.reset_index()
 
 
+def vehicle_risk(df):
+    """How often each vehicle class defaults, and how much is lost when it does.
+
+    `rate_from_tier` gives every loan the default rate of its credit tier, so it shows
+    what a class would do if only its borrowers' credit mattered.
+    """
+    tier_rate = df.groupby("credit_tier")[TARGET].transform("mean")
+    return df.assign(rate_from_tier=tier_rate).groupby("vehicle_class").agg(
+        avg_score=("credit_score", "mean"),
+        default_rate=(TARGET, "mean"),
+        rate_from_tier=("rate_from_tier", "mean"),
+        ltv=("ltv", "mean"),
+        ltv_at_default=("ltv_at_default", "mean"),
+        lgd=("lgd", "mean"),
+        avg_months_underwater=("months_underwater", "mean"),
+    ).reset_index()
+
+
 def save_heatmap(df, band, name):
     """Default rate and number of loans by credit tier and band."""
     tiers = [t for t in config.CREDIT_TIERS if t != "No Score"]
@@ -346,7 +371,7 @@ def save_heatmap(df, band, name):
 def stress_test(df, recoveries):
     stressed_model = fit_loss_model(df, recoveries, config.STRESS_PRICE_SHOCK)
     stressed_pd = multiply_odds(df["pd"], config.STRESS_ODDS_MULTIPLIER)
-    stressed, _, _ = expected_loss(df, stressed_pd, stressed_model)
+    stressed = expected_loss(df, stressed_pd, stressed_model)["expected_loss"]
     table = (df.assign(base=df["expected_loss"], stressed=stressed)
              .groupby("credit_tier")[["base", "stressed", "loan_amount"]].sum()
              .reindex(config.CREDIT_TIERS).reset_index())
@@ -370,10 +395,7 @@ def save_segment_tables(df, payments):
     save_heatmap(df, "ltv_band", "ltv")
     save_table(vintage_curves(df), "vintage_curves")
     save_table(roll_rates(payments), "roll_rates")
-    save_table(df.groupby("vehicle_class").agg(
-        lgd=("lgd", "mean"), default_rate=(TARGET, "mean"),
-        avg_months_underwater=("months_underwater", "mean")).reset_index(),
-        "lgd_by_class")
+    save_table(vehicle_risk(df), "vehicle_risk")
 
 
 def analyze_pricing(df, test, balance_factor):
@@ -453,7 +475,7 @@ def analyze_losses(df, test, recoveries, loss_model):
                                        lambda sample: sample["net_loss"].sum())
     _, vintage_p_value, _, _ = chi2_contingency(pd.crosstab(df["vintage"], df[TARGET]))
 
-    lgd_model, payments_made = loss_model
+    default_month, lgd_line = loss_model
     total, expected = df["loan_amount"].sum(), df["expected_loss"].sum()
     subprime = df[df["credit_tier"].isin(["Deep Subprime", "Subprime"])]
     by_condition = test.groupby("condition")
@@ -471,8 +493,10 @@ def analyze_losses(df, test, recoveries, loss_model):
         "profit": df["profit"].sum(),
         "annual_return": annual_return(df),
         "avg_lgd": loss_given_default(recoveries).mean(),
-        "lgd_per_10pt_ltv": lgd_model["line"].coef_[-1] / 10,
-        "payments_before_default": payments_made,
+        "avg_ltv": df["ltv"].mean(),
+        "avg_ltv_of_defaults": df.loc[df[TARGET] == 1, "ltv"].mean(),
+        "lgd_per_10pt_ltv": lgd_line.coef_[0] / 10,
+        "payments_before_default": default_month - MISSED_PAYMENTS,
         "subprime_share_of_originations": subprime["loan_amount"].sum() / total,
         "subprime_share_of_expected_loss": subprime["expected_loss"].sum() / expected,
         "test_predicted_loss": test["expected_loss"].sum(),

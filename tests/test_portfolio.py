@@ -7,7 +7,8 @@ import pytest
 from src import config, finance
 from src.evaluate import decile_table, population_stability
 from src.portfolio import (break_even_apr, cutoff_curve, loss_given_default,
-                           loss_on_default, realized_economics, return_summary)
+                           loss_on_default, position_at_default, realized_economics,
+                           return_summary, vehicle_risk)
 from src.features import TARGET
 from src.utils import bootstrap_interval, margin_of_error
 
@@ -32,6 +33,28 @@ def test_loss_after_auction_and_fees(recoveries):
 
 def test_lower_auction_prices_raise_the_loss(recoveries):
     assert loss_on_default(recoveries, 0.20).tolist() == [6_900, 1_300, 10_900]
+
+
+def test_position_at_default():
+    """A 0% loan of $24,000 over 48 months that defaults in month 15 has made 12
+    payments of $500. A two-year-old SUV has lost 10.4% a year by then."""
+    loan = pd.DataFrame({"loan_amount": [24_000.0], "apr": [0.0], "term_months": [48],
+                         "market_value": [20_000.0], "vehicle_class": ["SUV"],
+                         "vehicle_age_years": [2]})
+    balance, ltv = position_at_default(loan, 15)
+    assert balance[0] == pytest.approx(18_000)
+    assert ltv[0] == pytest.approx(18_000 / (20_000 * (1 - 0.104) ** 1.25))
+
+
+def test_rate_from_tier_ignores_the_vehicle():
+    """Half of all prime loans default here, whichever car they paid for."""
+    loans = pd.DataFrame({
+        "credit_tier": ["Prime"] * 4, "vehicle_class": ["SUV", "SUV", "Sedan", "Sedan"],
+        TARGET: [0, 0, 1, 1], "credit_score": 700, "ltv": 1.0, "ltv_at_default": 1.0,
+        "lgd": 0.4, "months_underwater": 0})
+    risk = vehicle_risk(loans).set_index("vehicle_class")
+    assert risk["default_rate"].tolist() == [0, 1]
+    assert risk["rate_from_tier"].tolist() == [0.5, 0.5]
 
 
 def one_loan(apr, lender_apr, paid, dpd):

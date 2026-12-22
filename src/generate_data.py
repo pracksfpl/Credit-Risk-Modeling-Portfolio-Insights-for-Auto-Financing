@@ -37,10 +37,22 @@ APR_TABLE = {
 TERM_RATE_SHIFT = {36: -0.004, 48: -0.003, 60: -0.002, 72: 0.002, 84: 0.007}
 
 # Market conditions differ by origination year. Used cars cost more than the
-# depreciation guide says, most of all in 2022.
+# depreciation guide says, most of all in 2022. The premium was tuned until the
+# average used car cost what Experian reports.
 VINTAGE_RATE_SHIFT = {2022: -0.014, 2023: -0.001, 2024: 0.0}
-VINTAGE_USED_PREMIUM = {2022: 0.27, 2023: 0.19, 2024: 0.15}
+VINTAGE_USED_PREMIUM = {2022: 0.20, 2023: 0.16, 2024: 0.13}
 VINTAGE_RISK_SHIFT = {2022: 0.12, 2023: 0.05, 2024: 0.0}
+
+# Share of each vehicle class for a typical buyer, (new cars, used cars). The new-car
+# shares are based on Experian's split of new financing in 2024.
+VEHICLE_MIX = {
+    "Compact":  (0.065, 0.10),
+    "Sedan":    (0.100, 0.19),
+    "SUV":      (0.510, 0.43),
+    "Pickup":   (0.190, 0.18),
+    "Luxury":   (0.090, 0.08),
+    "Electric": (0.045, 0.02),
+}
 
 # Underwriting limits, as shares of gross monthly income.
 MAX_PTI = 0.20
@@ -145,25 +157,29 @@ def wealth(borrowers):
 
 
 def choose_vehicles(borrowers, payment_cap, year, rng):
-    """Better-off buyers lean toward larger, newer and pricier vehicles."""
+    """New or used, then the vehicle class, age and price."""
     n = len(borrowers)
     rich = wealth(borrowers)
-    score = borrowers["credit_score"].fillna(680).to_numpy()
-
-    base_share = np.array([0.13, 0.19, 0.36, 0.17, 0.08, 0.07])
-    tilt = np.array([-0.45, -0.20, 0.05, 0.05, 0.75, 0.25])
-    vehicle_class = pick_weighted(list(config.DEPRECIATION),
-                                  base_share * np.exp(np.outer(rich, tilt)), rng)
+    credit = (borrowers["credit_score"].fillna(680).to_numpy() - 705) / 80
 
     # Buyers limited to under about $500 a month shop for used cars.
-    p_new = sigmoid(-0.70 + 0.0062 * (score - 705) + 0.5 * rich)
+    p_new = sigmoid(-0.70 + 0.50 * credit + 0.5 * rich)
     is_new = (rng.random(n) < p_new) & (payment_cap > 500)
-    used_age = np.clip(1 + rng.gamma(2.0, 1.4, n), 1, 12)
+    used_age = np.clip(1 + rng.gamma(2.0, 1.6, n), 1, 12)
     age_years = np.where(is_new, 0.0, np.round(used_age))
+
+    # Better-off buyers lean toward luxury cars. Weak credit goes with compacts and
+    # sedans, strong credit with electric cars and pickups.
+    new_mix, used_mix = np.array(list(VEHICLE_MIX.values())).T
+    income_tilt = np.array([-0.45, -0.20, 0.05, 0.05, 0.75, 0.25])
+    credit_tilt = np.array([-0.30, -0.30, 0.10, 0.20, 0.00, 0.50])
+    vehicle_class = pick_weighted(
+        list(VEHICLE_MIX), np.where(is_new[:, None], new_mix, used_mix)
+        * np.exp(np.outer(rich, income_tilt) + np.outer(credit, credit_tilt)), rng)
 
     base_msrp = lookup(vehicle_class,
                        {k: v["msrp"] for k, v in config.DEPRECIATION.items()})
-    msrp = base_msrp * np.exp(0.10 * rich + rng.normal(0, 0.12, n))
+    msrp = base_msrp * np.exp(0.05 * rich + rng.normal(0, 0.12, n))
     used_premium = np.where(is_new, 0.0, lookup(year, VINTAGE_USED_PREMIUM))
     mileage = np.where(is_new, rng.integers(5, 300, n),
                        np.maximum(age_years * rng.normal(12_000, 3_000, n), 2_000))
@@ -262,7 +278,11 @@ def make_vehicles_and_loans(borrowers, rng):
 
 
 def baseline_risk(borrowers, vehicles, loans, rng):
-    """Latent risk score for each loan (the models never see this)."""
+    """Latent risk score for each loan (the models never see this).
+
+    Vehicle class is not in it. Classes differ in risk because different borrowers
+    buy them, and because some lose value faster than the loan pays down.
+    """
     income = borrowers["annual_income"].to_numpy() / 12
     score = borrowers["credit_score"].to_numpy()
     pti = loans["monthly_payment"].to_numpy() / income
@@ -273,9 +293,6 @@ def baseline_risk(borrowers, vehicles, loans, rng):
     emp_effect = lookup(borrowers["employment_type"], {
         "Salaried": 0.0, "Hourly": 0.15, "Self-Employed": 0.18,
         "Gig/Contract": 0.35, "Retired": -0.20})
-    class_effect = lookup(vehicles["vehicle_class"], {
-        "Compact": 0.05, "Sedan": 0.02, "SUV": -0.03, "Pickup": -0.08,
-        "Luxury": 0.15, "Electric": 0.05})
 
     z = (-0.0070 * (score - 700)
          - 0.0045 * np.maximum(score - 680, 0)
@@ -287,7 +304,7 @@ def baseline_risk(borrowers, vehicles, loans, rng):
          + 0.60 * (borrowers["revolving_utilization"] - 0.4)
          - 0.035 * np.minimum(borrowers["employment_length_years"], 10)
          + 0.30 * borrowers["first_time_buyer"]
-         + emp_effect + class_effect
+         + emp_effect
          + 0.22 * (loans["term_months"] >= 72)
          + 0.10 * (loans["channel"] == "Dealer")
          # Weak credit AND little equity is worse than the sum of the parts.

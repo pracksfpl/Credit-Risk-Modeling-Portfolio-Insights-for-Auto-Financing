@@ -93,7 +93,8 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | pd_logistic, pd_forest | Each model's probability of default (out-of-fold for training vintages) |
 | pd | The chosen model's probability of default |
 | pd_early | Early-warning model's probability of default in months 7-24 (blank if no longer open) |
-| lgd | Predicted share of the balance lost on a default, fees included (regression on vehicle class and ltv) |
+| ltv_at_default | Scheduled balance / projected value in the month a default typically happens |
+| lgd | Predicted share of the balance lost on a default, fees included (regression on ltv_at_default) |
 | ead | Scheduled balance after the typical number of payments made before default, $ |
 | expected_loss | pd x lgd x ead |
 | net_loss | Realized loss on a default after auction and fees, $ (0 if no default) |

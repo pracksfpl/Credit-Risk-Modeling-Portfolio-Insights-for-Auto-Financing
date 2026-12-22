@@ -37,10 +37,12 @@ def retention(vehicle_class, age_years):
     """Share of original MSRP a vehicle keeps at a given age."""
     classes = np.asarray(vehicle_class)
     age = np.asarray(age_years, dtype=float)
-    first = np.vectorize(lambda c: config.DEPRECIATION[c]["first_year"])(classes)
-    later = np.vectorize(lambda c: config.DEPRECIATION[c]["later_years"])(classes)
-    return ((1 - first) ** np.minimum(age, 1.0)
-            * (1 - later) ** np.maximum(age - 1.0, 0.0))
+    loss = np.vectorize(lambda c: config.DEPRECIATION[c]["yearly_loss"])(classes)
+    first_year = np.minimum(age, 1)
+    old_years = np.maximum(age - config.OLD_CAR_AGE, 0)
+    return ((1 - config.FIRST_YEAR_FACTOR * loss) ** first_year
+            * (1 - loss) ** (age - first_year - old_years)
+            * (1 - config.OLD_CAR_FACTOR * loss) ** old_years)
 
 
 def projected_value(value_now, vehicle_class, age_now, months_ahead):

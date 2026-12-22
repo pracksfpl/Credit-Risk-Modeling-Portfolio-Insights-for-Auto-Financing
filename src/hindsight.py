@@ -52,8 +52,8 @@ def results_without_hindsight(logistic, train, test, payments, recoveries):
     # probabilities come out too low. Scale them up to the 24-month rate.
     scale = (default_rate / (1 - default_rate)) / (known.mean() / (1 - known.mean()))
     test = test.assign(pd=multiply_odds(model.predict_proba(test[columns])[:, 1], scale))
-    test["expected_loss"], _, _ = expected_loss(
-        test, test["pd"], fit_loss_model(train, known_recoveries))
+    loss_model = fit_loss_model(train, known_recoveries)
+    test["expected_loss"] = expected_loss(test, test["pd"], loss_model)["expected_loss"]
     below = test["lender_apr"] < break_even_apr(test, balance_factor)
     return {
         "known_defaults": known.sum(),

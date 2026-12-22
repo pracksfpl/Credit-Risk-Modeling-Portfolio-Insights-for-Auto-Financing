@@ -27,7 +27,18 @@ def test_balance_falls_every_month():
     assert (np.diff(balances) < 0).all()
 
 
-def test_depreciation_is_faster_for_electric_than_pickup():
-    value = finance.retention(np.array(["Pickup", "Electric"]), np.array([3, 3]))
-    assert value[0] > value[1]
-    assert finance.retention("SUV", 0) == pytest.approx(1.0)
+def test_depreciation_slows_down_with_age():
+    """An SUV loses 20.8% in its first year, 10.4% a year after that, and 6.24% a year
+    once it is seven years old."""
+    kept = finance.retention("SUV", np.array([0, 1, 2, 7, 8]))
+    assert kept[0] == 1
+    assert kept[1] == pytest.approx(1 - 0.208)
+    assert kept[2] / kept[1] == pytest.approx(1 - 0.104)
+    assert kept[3] == pytest.approx(kept[1] * (1 - 0.104) ** 6)
+    assert kept[4] / kept[3] == pytest.approx(1 - 0.0624)
+
+
+def test_projected_value_continues_from_the_price_paid():
+    """A one-year-old SUV bought for $30,000 loses 10.4% over the next year."""
+    assert finance.projected_value(30_000, "SUV", 1, 0) == pytest.approx(30_000)
+    assert finance.projected_value(30_000, "SUV", 1, 12) == pytest.approx(26_880)

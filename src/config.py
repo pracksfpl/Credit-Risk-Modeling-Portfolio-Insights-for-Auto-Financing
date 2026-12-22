@@ -40,16 +40,20 @@ EARLY_WINDOW = 6
 
 # ---------------------------------------------------------------------------
 # Vehicle depreciation (a simple "residual value guide")
-# first_year = value lost in year 1, later_years = value lost each year after
+# yearly_loss = share of its value a car loses in each of years 2 to 7. Section 3 of
+# the report has the published figures behind these numbers.
 # ---------------------------------------------------------------------------
 DEPRECIATION = {
-    "Compact":  {"msrp": 26_000, "first_year": 0.16, "later_years": 0.11},
-    "Sedan":    {"msrp": 31_000, "first_year": 0.18, "later_years": 0.12},
-    "SUV":      {"msrp": 39_000, "first_year": 0.16, "later_years": 0.11},
-    "Pickup":   {"msrp": 48_000, "first_year": 0.12, "later_years": 0.08},
-    "Luxury":   {"msrp": 58_000, "first_year": 0.22, "later_years": 0.14},
-    "Electric": {"msrp": 46_000, "first_year": 0.28, "later_years": 0.17},
+    "Compact":  {"msrp": 26_000, "yearly_loss": 0.075},
+    "Sedan":    {"msrp": 32_000, "yearly_loss": 0.090},
+    "SUV":      {"msrp": 40_000, "yearly_loss": 0.104},
+    "Pickup":   {"msrp": 50_000, "yearly_loss": 0.081},
+    "Luxury":   {"msrp": 58_000, "yearly_loss": 0.115},
+    "Electric": {"msrp": 48_000, "yearly_loss": 0.134},
 }
+FIRST_YEAR_FACTOR = 2.0      # a new car loses value twice as fast in its first year
+OLD_CAR_FACTOR = 0.6         # and 40% more slowly once it is OLD_CAR_AGE years old
+OLD_CAR_AGE = 7
 
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis

@@ -17,12 +17,13 @@ TABLES = [
     "importance_logistic", "importance_forest", "importance_early",
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
     "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
-    "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
+    "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "vehicle_risk",
     "linearity_check", "backtest_by_tier", "pricing_test", "return_by_margin",
     "pricing_by_condition", "pricing_by_tier_condition", "return_by_ltv",
     "return_by_tier_ltv", "funding_sensitivity", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
-    "benchmarks", "benchmarks_late", "fair_lending_age", "robustness_draws",
+    "benchmarks", "benchmarks_late", "depreciation_guide", "fair_lending_age",
+    "robustness_draws",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -101,7 +102,7 @@ def load_results():
         benchmark=models["Credit score only"],
         importance=tables[f"importance_{champion}"],
         tiers=tables["segment_credit_tier"].set_index("credit_tier"),
-        lgd=tables["lgd_by_class"].set_index("vehicle_class")["lgd"],
+        vehicles=tables["vehicle_risk"].set_index("vehicle_class"),
         heat_pti=heatmap(tables, "pti"),
         heat_ltv=heatmap(tables, "ltv"),
         odds=significant_effects(tables["odds_ratios"], redraws),
@@ -178,6 +179,12 @@ def wins_over_design(results, other):
     return int((redraws["auc"] > redraws[other]).sum())
 
 
+def losses_in_redraws(results, column="underpriced_return"):
+    """In how many redraws the loans priced below break-even lost money."""
+    redraws = results.tables["robustness_draws"].iloc[1:]
+    return int((redraws[column] < 0).sum())
+
+
 def bands_for_tier(results, tier):
     """Results by model risk band within one credit tier, lowest risk first."""
     bands = results.tables["tier_by_risk_band"]
@@ -196,13 +203,18 @@ def benchmark_rows(results):
             for row in results.tables["benchmarks"].itertuples()]
 
 
-def late_payment_rows(results):
-    """Measure, simulated, published. The CFPB rounds its figure, the large one."""
+def late_payment_rows(results, by_vehicle=True):
+    """Measure, simulated, published. `by_vehicle` includes the rows that compare types
+    of car. The CFPB rounds its figure, the large one."""
     rows = []
     for row in results.tables["benchmarks_late"].itertuples():
-        digits = 0 if row.published > 0.1 else 2
-        rows.append([row.measure, pct(row.simulated, digits),
-                     pct(row.published, digits)])
+        if row.unit == "percent":
+            show = partial(pct, digits=0 if row.published > 0.1 else 2)
+        elif by_vehicle:
+            show = "{:.1f} times".format
+        else:
+            continue
+        rows.append([row.measure, show(row.simulated), show(row.published)])
     return rows
 
 

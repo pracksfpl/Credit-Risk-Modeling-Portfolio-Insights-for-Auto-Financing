@@ -1,11 +1,11 @@
 measure,unit,new_simulated,new_published,used_simulated,used_published
-Average loan,dollars,40881.2,41572,26365.1,26468
-Average loan / average car value,percent,0.969683,0.97,1.01364,1.026
-Average monthly payment,dollars,739.592,742,540.508,525
-Average APR,rate,0.0644936,0.0635,0.120887,0.1162
-Average term in months,months,68.6012,68,69.1159,67.2
-Average credit score,score,750.467,748,682.196,691
-Super prime share,percent,0.475057,0.4687,0.210672,0.2257
-Prime share,percent,0.374717,0.3657,0.379418,0.3701
-Near prime share,percent,0.0980726,0.1088,0.200277,0.1875
-Subprime and deep subprime share,percent,0.0521542,0.0568,0.209633,0.2167
+Average loan,dollars,42441.9,41572,25696.9,26468
+Average loan / average car value,percent,0.96952,0.97,1.01063,1.026
+Average monthly payment,dollars,762.098,742,529.416,525
+Average APR,rate,0.0650802,0.0635,0.12065,0.1162
+Average term in months,months,69.0451,68,68.5479,67.2
+Average credit score,score,749.758,748,682.373,691
+Super prime share,percent,0.456901,0.4687,0.22087,0.2257
+Prime share,percent,0.392676,0.3657,0.368348,0.3701
+Near prime share,percent,0.104225,0.1088,0.19687,0.1875
+Subprime and deep subprime share,percent,0.0461972,0.0568,0.213913,0.2167

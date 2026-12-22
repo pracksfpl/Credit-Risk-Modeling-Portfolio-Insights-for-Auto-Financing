@@ -3,7 +3,8 @@
 import re
 
 from src import config
-from src.results import join_words, load_results, money, pct, signed_pct
+from src.results import (join_words, load_results, losses_in_redraws, money, pct,
+                         signed_pct)
 from src.robustness import REDRAWS
 
 START, END = "<!-- results:start -->", "<!-- results:end -->"
@@ -18,10 +19,16 @@ def results_block(r):
     drivers = join_words(x.lower() for x in r.importance["label"].head(3))
     low, high = pr["underpriced_return_interval"]
     lead = r.redraws.loc["lead_over_score"]
+    default, loss = r.vehicles["default_rate"], r.vehicles["lgd"]
     bullets = [
         f"- **Strongest predictors:** {drivers}.",
         f"- **Ranking power:** the riskiest 20% of loans hold "
         f"{pct(r.test['top_two_decile_capture'], 0)} of defaults.",
+        f"- **Vehicle class:** sedans default at {pct(default['Sedan'])} and SUVs at "
+        f"{pct(default['SUV'])}, but the credit tiers of their buyers explain almost all "
+        f"of that gap. The car matters after a default: the lender expects to lose "
+        f"{pct(loss['Electric'], 0)} of the balance on a typical electric car and "
+        f"{pct(loss['Pickup'], 0)} on a typical pickup.",
         f"- **Pricing:** assuming a {pct(config.COST_OF_FUNDS)} funding cost, "
         f"{pct(pr['underpriced_share'], 0)} of 2024 loans were priced below the "
         f"model's break-even APR and returned "
@@ -41,9 +48,10 @@ def results_block(r):
         f"- **Early warning:** adding six months of payment history lifts AUC "
         f"from {r.early['origination']['auc']:.3f} to "
         f"{r.early['early']['auc']:.3f} on loans still open.",
-        f"- **Luck check:** the pricing results held in all {REDRAWS} new random "
-        f"portfolios I simulated. The model beat the credit score in all of them too, "
-        f"but by less than here ({lead['average']:.3f} against {lead['here']:.3f} AUC).",
+        f"- **Luck check:** the underpriced loans also lost money in "
+        f"{losses_in_redraws(r)} of {REDRAWS} new random portfolios I simulated. The "
+        f"model beat the credit score in all of them, but by less than here "
+        f"({lead['average']:.3f} against {lead['here']:.3f} AUC).",
         f"- **Look-ahead check:** with only what a lender knew in January 2024, the "
         f"underpriced loans still returned "
         f"{signed_pct(r.redraws.loc['known_underpriced_return', 'here'])} a year.",
