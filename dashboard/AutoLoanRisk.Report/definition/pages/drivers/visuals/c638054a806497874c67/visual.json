@@ -3,7 +3,7 @@
   "name": "c638054a806497874c67",
   "position": {
     "x": 16,
-    "y": 86,
+    "y": 94,
     "z": 400,
     "width": 620,
     "height": 300,
@@ -12,6 +12,84 @@
   "visual": {
     "visualType": "pivotTable",
     "drillFilterOtherVisuals": true,
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "autoSizeColumnWidth": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "values": [
+        {
+          "properties": {
+            "backColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "FillRule": {
+                      "Input": {
+                        "SelectRef": {
+                          "ExpressionName": "Loans.Default Rate (100+ loans)"
+                        }
+                      },
+                      "FillRule": {
+                        "linearGradient2": {
+                          "nullColoringStrategy": {
+                            "strategy": {
+                              "Literal": {
+                                "Value": "'noColor'"
+                              }
+                            }
+                          },
+                          "min": {
+                            "color": {
+                              "Literal": {
+                                "Value": "'#f2f8fe'"
+                              }
+                            }
+                          },
+                          "max": {
+                            "color": {
+                              "Literal": {
+                                "Value": "'#84b9f3'"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "selector": {
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 1
+                }
+              }
+            ],
+            "metadata": "Loans.Default Rate (100+ loans)"
+          }
+        }
+      ]
+    },
     "query": {
       "queryState": {
         "Rows": {
@@ -60,17 +138,82 @@
                       "Entity": "Loans"
                     }
                   },
-                  "Property": "Default Rate"
+                  "Property": "Default Rate (100+ loans)"
                 }
               },
-              "queryRef": "Loans.Default Rate",
-              "nativeQueryRef": "Default Rate"
+              "queryRef": "Loans.Default Rate (100+ loans)",
+              "nativeQueryRef": "Default Rate (100+ loans)"
             }
           ]
         }
       }
     },
     "visualContainerObjects": {
+      "padding": [
+        {
+          "properties": {
+            "top": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "bottom": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "left": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "right": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "radius": {
+              "expr": {
+                "Literal": {
+                  "Value": "6D"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#d9d9d9'"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "title": [
         {
           "properties": {

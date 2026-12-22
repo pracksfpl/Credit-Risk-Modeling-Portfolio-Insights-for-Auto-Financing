@@ -158,6 +158,17 @@ def parse(markdown, base_dir, styles):
     return story
 
 
+class Document(SimpleDocTemplate):
+    """Adds every section heading to the PDF's bookmarks."""
+
+    def afterFlowable(self, flowable):
+        style = flowable.style.name if isinstance(flowable, Paragraph) else None
+        if style in ("h2", "h3"):
+            title = flowable.getPlainText()
+            self.canv.bookmarkPage(title)
+            self.canv.addOutlineEntry(title, title, level=int(style == "h3"))
+
+
 def page_number(canvas, document):
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(MUTED)
@@ -167,7 +178,7 @@ def page_number(canvas, document):
 
 def markdown_to_pdf(markdown, output, base_dir):
     """Write `output` and return the number of pages."""
-    document = SimpleDocTemplate(
+    document = Document(
         str(output), pagesize=letter, leftMargin=0.9 * inch,
         rightMargin=0.9 * inch, topMargin=0.8 * inch, bottomMargin=0.8 * inch,
         title=config.TITLE, author=config.AUTHOR)

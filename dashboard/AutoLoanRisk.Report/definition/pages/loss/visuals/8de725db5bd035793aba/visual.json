@@ -3,10 +3,10 @@
   "name": "8de725db5bd035793aba",
   "position": {
     "x": 16,
-    "y": 8,
+    "y": 6,
     "z": 0,
     "width": 700,
-    "height": 70,
+    "height": 76,
     "tabOrder": 0
   },
   "visual": {
@@ -31,7 +31,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "Expected loss = PD x LGD x EAD. Underpriced = the lender earns less than the model's break-even APR",
+                    "value": "Expected loss = PD x LGD x EAD. Underpriced: the lender earns less than break-even. Blank: under 100 loans.",
                     "textStyle": {
                       "fontSize": "10pt"
                     }

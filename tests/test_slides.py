@@ -6,6 +6,7 @@ import matplotlib
 import pytest
 from PIL import ImageFont
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.util import Emu
 
 from src import config
@@ -60,6 +61,19 @@ def text_height(frame, width):
 @pytest.fixture(scope="module")
 def deck():
     return Presentation(DECK)
+
+
+def is_picture(shape):
+    return shape.shape_type == MSO_SHAPE_TYPE.PICTURE
+
+
+def test_titles_and_alt_text(deck):
+    """Screen readers need slide titles and a description of charts and pictures."""
+    for number, slide in enumerate(deck.slides, 1):
+        assert slide.shapes.title.text_frame.text.strip(), f"slide {number}"
+        for shape in (s for s in slide.shapes if s.has_chart or is_picture(s)):
+            description = shape._element.xpath(".//p:cNvPr/@descr")
+            assert description and " " in description[0], f"slide {number}"
 
 
 def test_shapes_stay_on_the_slide(deck):
@@ -130,14 +144,14 @@ def test_chart_values_match_the_tables(deck):
 
 
 def test_content_does_not_overlap(deck):
-    """Text, charts and tables must not sit on top of each other.
+    """Text, charts, tables and pictures must not sit on top of each other.
 
     Plain rectangles are background panels, so text on them is expected.
     """
     problems = []
     for number, slide in enumerate(deck.slides, 1):
         boxes = [s for s in slide.shapes
-                 if s.has_chart or s.has_table
+                 if s.has_chart or s.has_table or is_picture(s)
                  or (s.has_text_frame and s.text_frame.text.strip())]
         for i, a in enumerate(boxes):
             for b in boxes[i + 1:]:

@@ -286,9 +286,9 @@ the time:
 
 ![Figure 7. Predicted against actual default rate, and share of defaults captured.](../outputs/figures/calibration.png)
 
-**Would a simpler or earlier model do as well?** I refit the logistic regression with
-other inputs, and with fewer known defaults. The last column repeats the test on
-20 new random portfolios (section 11).
+**Would a simpler or earlier model do as well?** I refit the logistic
+regression with other inputs, and with fewer known defaults. The last column repeats
+the test on 20 new random portfolios (section 11).
 
 | Logistic regression with | AUC in this report | Average of 20 redraws |
 |---|---|---|
@@ -347,14 +347,10 @@ mostly luck: the direct channel (0.68 here,
 0.92 on average) and loan term (1.21 here,
 1.07 on average). A small p-value does not mean the size is right.
 
-A one standard deviation higher credit score multiplies the odds of default by
-0.59. The features I engineered add to it: the same step up
-in LTV multiplies the odds by 1.48, in DTI by
-1.32 and in PTI by 1.15.
-
-The depreciation rate has no clear effect of its own on whether a borrower
-defaults (odds ratio 0.94, not significant). It matters
-after a default: electric cars, which lose value fastest, cost the
+Three of the features I engineered (LTV, DTI and PTI) add to the credit score. The
+depreciation rate has no clear effect of its own on whether a borrower defaults (odds
+ratio 0.94, not significant). It matters after a
+default: electric cars, which lose value fastest, cost the
 lender 56% of the balance (49% on average in the
 redraws), against 40% for pickups.
 
@@ -676,9 +672,16 @@ vehicle class filters:
 - **Portfolio Overview** - default rate by credit tier, borrower segment and vehicle
   class.
 - **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
-  predicted versus actual.
+  predicted versus actual defaults on the 2024 loans.
 - **Loss and Pricing** - return by tier and risk band, expected loss, and pricing by
   tier.
+
+The pages cover all three years until a vintage is chosen, so the pricing page counts
+20% of loans as underpriced, against 12% for
+2024 alone. I assume the same 3.5% funding cost in every year, and APRs were lower in
+2022, when 34% of loans fell short.
+
+![Figure 16. The Portfolio Overview page. A preview drawn in Python from the dashboard's layout and data, not a Power BI screenshot.](../outputs/figures/dashboard_overview.png)
 
 ## 13. Recommendations
 

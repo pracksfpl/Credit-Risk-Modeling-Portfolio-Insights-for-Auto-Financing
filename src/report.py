@@ -35,6 +35,8 @@ CAPTIONS = {
     "cutoff_tradeoff": "Approval rate, default rate and profit by maximum PD approved.",
     "stress_test": "Expected loss rate by tier, base versus stress.",
     "redraw_returns": "Pricing results in this portfolio and in the redraws.",
+    "dashboard_overview": "The Portfolio Overview page. A preview drawn in Python from "
+                          "the dashboard's layout and data, not a Power BI screenshot.",
 }
 
 # Cited in the text as [1], [2], ... in this order.
@@ -435,9 +437,9 @@ def design_text(r):
     average = r.redraws["average"]
     gain = average["auc"] - average["auc_dollar_amounts"]
     defaults = r.training["train_loans"] * r.training["train_default_rate"]
-    return f"""**Would a simpler or earlier model do as well?** I refit the logistic regression with
-other inputs, and with fewer known defaults. The last column repeats the test on
-{REDRAWS} new random portfolios (section 11).
+    return f"""**Would a simpler or earlier model do as well?** I refit the logistic
+regression with other inputs, and with fewer known defaults. The last column repeats
+the test on {REDRAWS} new random portfolios (section 11).
 
 {table(["Logistic regression with", "AUC in this report",
         f"Average of {REDRAWS} redraws"], rows)}
@@ -497,14 +499,10 @@ mostly luck: the direct channel ({direct['odds_ratio']:.2f} here,
 {direct['average']:.2f} on average) and loan term ({term['odds_ratio']:.2f} here,
 {term['average']:.2f} on average). A small p-value does not mean the size is right.
 
-A one standard deviation higher credit score multiplies the odds of default by
-{odds['credit_score']:.2f}. The features I engineered add to it: the same step up
-in LTV multiplies the odds by {odds['ltv']:.2f}, in DTI by
-{odds['dti_ratio']:.2f} and in PTI by {odds['pti_ratio']:.2f}.
-
-The depreciation rate has no clear effect of its own on whether a borrower
-defaults (odds ratio {odds['depreciation_rate']:.2f}, not significant). It matters
-after a default: {lgd.idxmax().lower()} cars, which lose value fastest, cost the
+Three of the features I engineered (LTV, DTI and PTI) add to the credit score. The
+depreciation rate has no clear effect of its own on whether a borrower defaults (odds
+ratio {odds['depreciation_rate']:.2f}, not significant). It matters after a
+default: {lgd.idxmax().lower()} cars, which lose value fastest, cost the
 lender {pct(lgd.max(), 0)} of the balance ({pct(electric, 0)} on average in the
 redraws), against {pct(lgd.min(), 0)} for {lgd.idxmin().lower()}s.
 """
@@ -901,6 +899,9 @@ def closing_section(r):
     pti = r.heat_pti.loc["Prime"]
     ltv = r.tables["return_by_ltv"].set_index("ltv_band")["annual_return"]
     profit = r.tables["pricing_test"]["profit"].sum()
+    vintages = r.tables["segment_vintage"].set_index("vintage")
+    underpriced = vintages["underpriced_share"]
+    all_years = (underpriced * vintages["loans"]).sum() / p["loans"]
     references = "\n".join(f"{i}. {text}" for i, text in enumerate(REFERENCES, 1))
     return f"""## 12. Power BI dashboard
 
@@ -910,9 +911,16 @@ vehicle class filters:
 - **Portfolio Overview** - default rate by credit tier, borrower segment and vehicle
   class.
 - **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
-  predicted versus actual.
+  predicted versus actual defaults on the 2024 loans.
 - **Loss and Pricing** - return by tier and risk band, expected loss, and pricing by
   tier.
+
+The pages cover all three years until a vintage is chosen, so the pricing page counts
+{pct(all_years, 0)} of loans as underpriced, against {pct(underpriced[2024], 0)} for
+2024 alone. I assume the same 3.5% funding cost in every year, and APRs were lower in
+2022, when {pct(underpriced[2022], 0)} of loans fell short.
+
+{figure("dashboard_overview")}
 
 ## 13. Recommendations
 

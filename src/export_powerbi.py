@@ -20,6 +20,7 @@ import pandas as pd
 
 from src import config
 from src.portfolio import LTV_BINS, LTV_LABELS, PTI_BINS, PTI_LABELS
+from src.results import MIN_LOANS
 from src.utils import load_processed
 from src.validate_dashboard import validate
 
@@ -27,6 +28,9 @@ NAME = "AutoLoanRisk"
 TABLE = "Loans"
 SCHEMA = "https://developer.microsoft.com/json-schemas/fabric/"
 THEME = "CY24SU10"
+# Cell shading: color -> value it stands for (None = lowest or highest in the table)
+BLUES = {"#f2f8fe": None, "#84b9f3": None}
+RED_TO_BLUE = {"#ec8f8f": -0.05, "#ffffff": 0, "#84b9f3": 0.05}
 
 # column name -> (TMDL type, Power Query type)
 COLUMNS = {
@@ -73,14 +77,24 @@ MEASURES = {
     "Annual Return": (
         "DIVIDE ( SUM ( Loans[Profit Amount] ), SUM ( Loans[Balance Years] ) )",
         "0.00%"),
+    # Rates based on a few loans are mostly luck, so the matrices leave them blank.
+    f"Default Rate ({MIN_LOANS}+ loans)": (
+        f"IF ( [Loan Count] >= {MIN_LOANS}, [Default Rate] )", "0.0%"),
+    f"Annual Return ({MIN_LOANS}+ loans)": (
+        f"IF ( [Loan Count] >= {MIN_LOANS}, [Annual Return] )", "0.0%"),
+    # The model never saw the 2024 loans, so only they give it a fair test.
+    f"Predicted Default Rate {config.TEST_VINTAGE}": (
+        f"CALCULATE ( [Average PD], Loans[Vintage] = {config.TEST_VINTAGE} )", "0.0%"),
+    f"Actual Default Rate {config.TEST_VINTAGE}": (
+        f"CALCULATE ( [Default Rate], Loans[Vintage] = {config.TEST_VINTAGE} )", "0.0%"),
     "Average APR": ("AVERAGE ( Loans[APR] )", "0.00%"),
     "Underpriced Share": ("AVERAGE ( Loans[Underpriced] )", "0.0%"),
     "Share of Originations": (
         "DIVIDE ( [Originations], CALCULATE ( [Originations], ALLSELECTED () ) )",
-        "0.0%"),
+        "0%"),
     "Share of Expected Loss": (
         "DIVIDE ( [Expected Loss], CALCULATE ( [Expected Loss], ALLSELECTED () ) )",
-        "0.0%"),
+        "0%"),
 }
 
 
@@ -219,44 +233,76 @@ def write_semantic_model(folder, data):
 # ---------------------------------------------------------------------------
 # Report pages (PBIR)
 # ---------------------------------------------------------------------------
-def literal(value):
-    return {"expr": {"Literal": {"Value": value}}}
+def options(selector=None, **settings):
+    """One group of formatting options, in the form Power BI expects."""
+    entry = {"properties": {
+        name: {"expr": {"Literal": {"Value": value}}} if isinstance(value, str)
+        else value for name, value in settings.items()}}
+    if selector:
+        entry["selector"] = selector
+    return [entry]
 
 
-def projection(name):
-    """Point a visual at a measure or column of the Loans table."""
+def field(name):
+    """Point at a measure or column of the Loans table."""
     kind = "Measure" if name in MEASURES else "Column"
-    return {
-        "field": {kind: {"Expression": {"SourceRef": {"Entity": TABLE}},
-                         "Property": name}},
-        "queryRef": f"{TABLE}.{name}",
-        "nativeQueryRef": name,
-    }
+    return {kind: {"Expression": {"SourceRef": {"Entity": TABLE}}, "Property": name}}
 
 
-def visual(kind, box, title=None, objects=None, **roles):
+def visual(kind, box, title=None, objects=None, sort=None, colors=None, **roles):
     """Describe one visual: type, position (x, y, width, height) and fields."""
-    return {"kind": kind, "box": box, "title": title, "objects": objects,
-            "roles": roles}
+    return {"kind": kind, "box": box, "title": title, "objects": objects or {},
+            "sort": sort, "colors": colors, "roles": roles}
 
 
-def card(box, measure):
-    return visual("card", box, Values=[measure])
+def cards(box, measures):
+    every_card = {"id": "default"}
+    return visual("cardVisual", box, objects={
+        "value": options(every_card, fontSize="28D"),
+        "label": options(every_card, fontSize="12D")}, Data=measures)
 
 
-def bar(box, title, category, values, kind="clusteredBarChart"):
-    labels = {"labels": [{"properties": {"show": literal("true")}}]}
-    return visual(kind, box, title, labels, Category=[category], Y=values)
+def column_chart(box, title, category, values):
+    """Vertical bars, in the category's own order (credit tiers, risk bands)."""
+    return visual("clusteredColumnChart", box, title, {"labels": options(show="true")},
+                  sort=(category, "Ascending"), Category=[category], Y=values)
 
 
-def matrix(box, title, rows, columns, value):
-    return visual("pivotTable", box, title, Rows=[rows], Columns=[columns],
-                  Values=[value])
+def bar_chart(box, title, category, value):
+    """Horizontal bars, highest value first."""
+    return visual("clusteredBarChart", box, title, {"labels": options(show="true")},
+                  sort=(value, "Descending"), Category=[category], Y=[value])
+
+
+def table(box, title, group, values, sort):
+    """One row per group and one column per measure."""
+    return visual("pivotTable", box, title, sort=sort, Rows=[group], Values=values)
+
+
+def matrix(box, title, rows, columns, value, colors):
+    """One value for every pair of groups, with shaded cells."""
+    return visual("pivotTable", box, title, colors=colors, Rows=[rows],
+                  Columns=[columns], Values=[value])
+
+
+def color_scale(measure, colors):
+    """Shade each cell of a matrix by its value, blending two or three colors."""
+    rule = {"nullColoringStrategy": {"strategy": {"Literal": {"Value": "'noColor'"}}}}
+    stops = ["min", "max"] if len(colors) == 2 else ["min", "mid", "max"]
+    for stop, (color, value) in zip(stops, colors.items()):
+        rule[stop] = {"color": {"Literal": {"Value": f"'{color}'"}}}
+        if value is not None:
+            rule[stop]["value"] = {"Literal": {"Value": f"{value}D"}}
+    name = f"{TABLE}.{measure}"
+    cells = {"data": [{"dataViewWildcard": {"matchingOption": 1}}], "metadata": name}
+    return options(cells, backColor={"solid": {"color": {"expr": {"FillRule": {
+        "Input": {"SelectRef": {"ExpressionName": name}},
+        "FillRule": {f"linearGradient{len(stops)}": rule}}}}}})
 
 
 def slicer(box, column):
-    dropdown = {"data": [{"properties": {"mode": literal("'Dropdown'")}}]}
-    return visual("slicer", box, objects=dropdown, Values=[column])
+    return visual("slicer", box, objects={"data": options(mode="'Dropdown'")},
+                  Values=[column])
 
 
 def textbox(box, heading, note):
@@ -265,64 +311,69 @@ def textbox(box, heading, note):
                        "textStyle": {"fontSize": "20pt", "fontWeight": "bold"}}]},
         {"textRuns": [{"value": note, "textStyle": {"fontSize": "10pt"}}]},
     ]
-    return visual("textbox", box, objects={
-        "general": [{"properties": {"paragraphs": paragraphs}}]})
+    return visual("textbox", box, objects={"general": options(paragraphs=paragraphs)})
 
 
 def header(heading, note):
     """Title and the three slicers shared by every page."""
     return [
-        textbox((16, 8, 700, 70), heading, note),
-        slicer((740, 12, 170, 62), "Vintage"),
-        slicer((920, 12, 170, 62), "Condition"),
-        slicer((1100, 12, 164, 62), "Vehicle Class"),
+        textbox((16, 6, 700, 76), heading, note),
+        slicer((740, 6, 168, 80), "Vintage"),
+        slicer((918, 6, 168, 80), "Condition"),
+        slicer((1096, 6, 168, 80), "Vehicle Class"),
     ]
 
 
 def report_pages():
-    cards = ["Loan Count", "Originations", "Default Rate", "EL Rate",
-             "Annual Return"]
+    safe_default_rate = f"Default Rate ({MIN_LOANS}+ loans)"
+    safe_return = f"Annual Return ({MIN_LOANS}+ loans)"
+
     overview = header(
         "Auto-loan portfolio overview",
         "Synthetic data: 2022-2024 originations, 24-month performance window")
-    overview += [card((16 + i * 252, 86, 240, 100), m) for i, m in enumerate(cards)]
     overview += [
-        bar((16, 196, 620, 250), "Default rate by credit tier", "Credit Tier",
-            ["Default Rate"], "clusteredColumnChart"),
-        bar((648, 196, 616, 250), "Default rate by borrower segment",
-            "Borrower Segment", ["Default Rate"]),
-        bar((16, 456, 620, 254), "Default rate by vehicle class", "Vehicle Class",
-            ["Default Rate"]),
-        visual("tableEx", (648, 456, 616, 254), "Segment summary", Values=[
-            "Borrower Segment", "Loan Count", "Originations", "Default Rate",
-            "EL Rate"]),
+        cards((16, 94, 1248, 100), ["Loan Count", "Originations", "Default Rate",
+                                    "EL Rate", "Annual Return"]),
+        column_chart((16, 202, 620, 250), "Default rate by credit tier",
+                     "Credit Tier", ["Default Rate"]),
+        bar_chart((644, 202, 620, 250), "Default rate by borrower segment",
+                  "Borrower Segment", "Default Rate"),
+        bar_chart((16, 460, 620, 252), "Default rate by vehicle class",
+                  "Vehicle Class", "Default Rate"),
+        table((644, 460, 620, 252), "Segment summary", "Borrower Segment",
+              ["Loan Count", "Originations", "Default Rate", "EL Rate"],
+              sort=("Default Rate", "Descending")),
     ]
 
     drivers = header("Risk drivers",
-                     "How affordability and collateral change default risk")
+                     "How affordability and collateral change default risk. Blank "
+                     f"cells have fewer than {MIN_LOANS} loans.")
     drivers += [
-        matrix((16, 86, 620, 300), "Default rate: credit tier x payment-to-income",
-               "Credit Tier", "PTI Band", "Default Rate"),
-        matrix((648, 86, 616, 300), "Default rate: credit tier x loan-to-value",
-               "Credit Tier", "LTV Band", "Default Rate"),
-        bar((16, 398, 1248, 312), "Model check: predicted vs actual by risk band",
-            "Risk Band", ["Average PD", "Default Rate"], "clusteredColumnChart"),
+        matrix((16, 94, 620, 300), "Default rate: credit tier x payment-to-income",
+               "Credit Tier", "PTI Band", safe_default_rate, BLUES),
+        matrix((644, 94, 620, 300), "Default rate: credit tier x loan-to-value",
+               "Credit Tier", "LTV Band", safe_default_rate, BLUES),
+        column_chart((16, 402, 1248, 310),
+                     f"Model check on {config.TEST_VINTAGE} loans, which the model "
+                     "never saw", "Risk Band",
+                     [f"Predicted Default Rate {config.TEST_VINTAGE}",
+                      f"Actual Default Rate {config.TEST_VINTAGE}"]),
     ]
 
     loss = header("Expected loss and pricing",
-                  "Expected loss = PD x LGD x EAD. Underpriced = the lender earns "
-                  "less than the model's break-even APR")
+                  "Expected loss = PD x LGD x EAD. Underpriced: the lender earns less "
+                  f"than break-even. Blank: under {MIN_LOANS} loans.")
     loss += [
-        matrix((16, 86, 760, 270),
-               "Annual risk-adjusted return: credit tier x risk band",
-               "Credit Tier", "Risk Band", "Annual Return"),
-        bar((788, 86, 476, 270), "Share of dollars lent vs expected loss",
-            "Credit Tier", ["Share of Originations", "Share of Expected Loss"],
-            "clusteredColumnChart"),
-        visual("tableEx", (16, 368, 1248, 342), "Pricing by credit tier", Values=[
-            "Credit Tier", "Loan Count", "Originations", "Average APR",
-            "Default Rate", "Expected Loss", "EL Rate", "Annual Return",
-            "Underpriced Share"]),
+        matrix((16, 94, 620, 290), "Return per year: credit tier x risk band",
+               "Credit Tier", "Risk Band", safe_return, RED_TO_BLUE),
+        column_chart((644, 94, 620, 290), "Share of dollars lent vs expected loss",
+                     "Credit Tier", ["Share of Originations",
+                                     "Share of Expected Loss"]),
+        table((16, 392, 1248, 320), "Pricing by credit tier (choose vintage "
+              f"{config.TEST_VINTAGE} to match the report)", "Credit Tier",
+              ["Loan Count", "Originations", "Average APR", "Default Rate",
+               "Expected Loss", "Net Loss", "EL Rate", "Annual Return",
+               "Underpriced Share"], sort=("Credit Tier", "Ascending")),
     ]
     return [("overview", "Portfolio Overview", overview),
             ("drivers", "Risk Drivers", drivers),
@@ -331,17 +382,33 @@ def report_pages():
 
 def visual_json(spec, name, order):
     x, y, width, height = spec["box"]
-    body = {"visualType": spec["kind"], "drillFilterOtherVisuals": True}
+    body = {"visualType": spec["kind"], "drillFilterOtherVisuals": True,
+            "objects": dict(spec["objects"])}
     if spec["roles"]:
         body["query"] = {"queryState": {
-            role: {"projections": [projection(f) for f in fields]}
+            role: {"projections": [{"field": field(shown),
+                                    "queryRef": f"{TABLE}.{shown}",
+                                    "nativeQueryRef": shown} for shown in fields]}
             for role, fields in spec["roles"].items()}}
-    if spec["objects"]:
-        body["objects"] = spec["objects"]
+    if spec["sort"]:
+        sort_by, direction = spec["sort"]
+        body["query"]["sortDefinition"] = {
+            "sort": [{"field": field(sort_by), "direction": direction}],
+            "isDefaultSort": False}
+    if spec["kind"] == "pivotTable":
+        body["objects"]["columnHeaders"] = options(
+            autoSizeColumnWidth="true", columnAdjustment="'growToFit'")
+    if spec["colors"]:
+        body["objects"]["values"] = color_scale(spec["roles"]["Values"][0],
+                                                spec["colors"])
+    if spec["kind"] != "textbox":
+        body["visualContainerObjects"] = {
+            "padding": options(top="8D", bottom="8D", left="8D", right="8D"),
+            "border": options(show="true", radius="6D", color={"solid": {"color": {
+                "expr": {"Literal": {"Value": "'#d9d9d9'"}}}}})}
     if spec["title"]:
-        body["visualContainerObjects"] = {"title": [{"properties": {
-            "show": literal("true"),
-            "text": literal(f"'{spec['title']}'")}}]}
+        body["visualContainerObjects"]["title"] = options(
+            show="true", text=f"'{spec['title']}'")
     return {
         "$schema": SCHEMA + "item/report/definition/visualContainer/1.4.0/schema.json",
         "name": name,

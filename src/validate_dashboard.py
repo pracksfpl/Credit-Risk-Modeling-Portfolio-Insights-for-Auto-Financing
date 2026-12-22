@@ -72,6 +72,12 @@ PROJECTION = closed(["field", "queryRef"], {
     "queryRef": TEXT, "nativeQueryRef": TEXT,
     **any_of("displayName", "format", "active", "hidden")})
 
+SORT = closed([], {
+    "sort": {"type": "array", "items": closed(["field", "direction"], {
+        "field": {"type": "object", "minProperties": 1, "maxProperties": 1},
+        "direction": {"enum": ["Ascending", "Descending"]}})},
+    "isDefaultSort": FLAG})
+
 VISUAL_CONFIG = closed(["visualType"], {
     "visualType": TEXT,
     "query": closed(["queryState"], {
@@ -79,7 +85,8 @@ VISUAL_CONFIG = closed(["visualType"], {
             ["projections"], {
                 "projections": {"type": "array", "items": PROJECTION},
                 **any_of("showAll", "fieldParameters")})},
-        **any_of("sortDefinition", "options", "isDrillDisabled")}),
+        "sortDefinition": SORT,
+        **any_of("options", "isDrillDisabled")}),
     "drillFilterOtherVisuals": FLAG,
     **any_of("autoSelectVisualType", "expansionStates", "objects",
              "visualContainerObjects", "syncGroup")})
@@ -224,15 +231,26 @@ def check_embedded_data(checker, path, text, columns):
 # Report (PBIR)
 # ---------------------------------------------------------------------------
 def check_fields(checker, path, visual, model):
-    """Every column or measure a visual asks for must exist in the model."""
-    roles = visual.get("visual", {}).get("query", {}).get("queryState", {})
-    for role in roles.values():
-        for projection in role.get("projections", []):
-            for kind, ref in projection.get("field", {}).items():
-                table = ref.get("Expression", {}).get("SourceRef", {}).get("Entity")
-                name = ref.get("Property")
-                if name not in model.get(table, {}).get(kind, set()):
-                    checker.add(path, f"{kind} {table}[{name}] is not in the model")
+    """Every field a visual shows must exist in the model.
+
+    Sorting and cell colors may only use fields that the visual shows.
+    """
+    query = visual.get("visual", {}).get("query", {})
+    shown = [projection for role in query.get("queryState", {}).values()
+             for projection in role.get("projections", [])]
+    for projection in shown:
+        for kind, ref in projection.get("field", {}).items():
+            table = ref.get("Expression", {}).get("SourceRef", {}).get("Entity")
+            name = ref.get("Property")
+            if name not in model.get(table, {}).get(kind, set()):
+                checker.add(path, f"{kind} {table}[{name}] is not in the model")
+    for sort in query.get("sortDefinition", {}).get("sort", []):
+        if sort.get("field") not in [projection.get("field") for projection in shown]:
+            checker.add(path, "sorted by a field the visual does not show")
+    for name in re.findall(r'"(?:ExpressionName|metadata)": "([^"]+)"',
+                           json.dumps(visual)):
+        if name not in [projection.get("queryRef") for projection in shown]:
+            checker.add(path, f"colored by {name}, which the visual does not show")
 
 
 def check_page(checker, folder, model):

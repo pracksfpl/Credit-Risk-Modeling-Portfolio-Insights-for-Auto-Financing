@@ -33,6 +33,22 @@ table Loans
 		formatString: 0.00%
 		lineageTag: f1702cae-b7c6-54fe-a6e6-aedcc22ee28c
 
+	measure 'Default Rate (100+ loans)' = IF ( [Loan Count] >= 100, [Default Rate] )
+		formatString: 0.0%
+		lineageTag: 2a9c27a9-46ea-5481-9d15-ad2556874099
+
+	measure 'Annual Return (100+ loans)' = IF ( [Loan Count] >= 100, [Annual Return] )
+		formatString: 0.0%
+		lineageTag: a0c94db5-1815-5f07-b2bf-5e62e2cbacec
+
+	measure 'Predicted Default Rate 2024' = CALCULATE ( [Average PD], Loans[Vintage] = 2024 )
+		formatString: 0.0%
+		lineageTag: bb67ce5b-d4d0-5254-8162-570629ce7204
+
+	measure 'Actual Default Rate 2024' = CALCULATE ( [Default Rate], Loans[Vintage] = 2024 )
+		formatString: 0.0%
+		lineageTag: 78791722-31f8-516a-86b9-ffbfb5967884
+
 	measure 'Average APR' = AVERAGE ( Loans[APR] )
 		formatString: 0.00%
 		lineageTag: d68769d8-4d1e-5728-b115-ab06d06931e0
@@ -42,11 +58,11 @@ table Loans
 		lineageTag: 5f041934-1673-5a20-b5ba-08a20aa02934
 
 	measure 'Share of Originations' = DIVIDE ( [Originations], CALCULATE ( [Originations], ALLSELECTED () ) )
-		formatString: 0.0%
+		formatString: 0%
 		lineageTag: d2dd8ed2-a581-59e3-973c-b7fe3a0bf1b3
 
 	measure 'Share of Expected Loss' = DIVIDE ( [Expected Loss], CALCULATE ( [Expected Loss], ALLSELECTED () ) )
-		formatString: 0.0%
+		formatString: 0%
 		lineageTag: e46cd45b-4abe-51b8-a475-d549d77c0349
 
 	column 'Loan ID'

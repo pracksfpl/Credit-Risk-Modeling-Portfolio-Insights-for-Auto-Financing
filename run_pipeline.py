@@ -8,9 +8,9 @@ The same seed gives the same outputs every time.
 
 import time
 
-from src import (benchmarks, evaluate, export_powerbi, fair_lending, features,
-                 generate_data, portfolio, readme, report, robustness, slides, train,
-                 visualize)
+from src import (benchmarks, dashboard_preview, evaluate, export_powerbi,
+                 fair_lending, features, generate_data, portfolio, readme, report,
+                 robustness, slides, train, visualize)
 
 STEPS = [
     ("Generate synthetic data", generate_data),
@@ -23,6 +23,7 @@ STEPS = [
     ("Repeat the main results on new random portfolios", robustness),
     ("Draw figures", visualize),
     ("Build the Power BI project", export_powerbi),
+    ("Draw a preview of the dashboard", dashboard_preview),
     ("Write the technical report", report),
     ("Build the slides", slides),
     ("Update the README results", readme),

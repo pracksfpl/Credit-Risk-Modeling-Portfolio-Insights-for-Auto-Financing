@@ -3,10 +3,10 @@
   "name": "6eb6f444b98ba0cea089",
   "position": {
     "x": 16,
-    "y": 8,
+    "y": 6,
     "z": 0,
     "width": 700,
-    "height": 70,
+    "height": 76,
     "tabOrder": 0
   },
   "visual": {
@@ -31,7 +31,7 @@
               {
                 "textRuns": [
                   {
-                    "value": "How affordability and collateral change default risk",
+                    "value": "How affordability and collateral change default risk. Blank cells have fewer than 100 loans.",
                     "textStyle": {
                       "fontSize": "10pt"
                     }

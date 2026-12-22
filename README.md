@@ -70,7 +70,7 @@ Python 3.12; another operating system may differ in the last decimals.
 | Fair-lending check by age | `src/fair_lending.py` | `outputs/tables/` |
 | Repeat the main results on 20 new random portfolios, and without look-ahead | `src/robustness.py`, `src/hindsight.py` | `outputs/tables/` |
 | Charts | `src/visualize.py` | `outputs/figures/` |
-| Power BI project, checked without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py` | `dashboard/` |
+| Power BI project, checked and previewed without opening Power BI | `src/export_powerbi.py`, `src/validate_dashboard.py`, `src/dashboard_preview.py` | `dashboard/`, `outputs/figures/` |
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |
 
 `data/` and `models/` are not committed; the pipeline recreates them.
@@ -99,7 +99,13 @@ in [`src/config.py`](src/config.py). Column definitions are in the
 
 Open `dashboard/AutoLoanRisk.pbip` in Power BI Desktop and click **Refresh**.
 The data is embedded in the project, so there are no file paths to edit. It has
-three pages: portfolio overview, risk drivers, and loss and pricing.
+three pages: portfolio overview, [risk drivers](outputs/figures/dashboard_drivers.png),
+and [loss and pricing](outputs/figures/dashboard_loss.png).
+
+![Preview of the portfolio overview page](outputs/figures/dashboard_overview.png)
+
+*These pictures are previews that `src/dashboard_preview.py` draws from the same layout
+and data. They are not Power BI screenshots, so fonts and spacing differ.*
 
 `python -m src.validate_dashboard` checks the project files against the
 required properties of Microsoft's schemas and confirms every visual's field

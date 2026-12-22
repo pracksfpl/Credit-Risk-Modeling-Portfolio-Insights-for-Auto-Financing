@@ -3,15 +3,115 @@
   "name": "b2ae793922cab059e6c0",
   "position": {
     "x": 16,
-    "y": 86,
+    "y": 94,
     "z": 400,
-    "width": 760,
-    "height": 270,
+    "width": 620,
+    "height": 290,
     "tabOrder": 400
   },
   "visual": {
     "visualType": "pivotTable",
     "drillFilterOtherVisuals": true,
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "autoSizeColumnWidth": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "values": [
+        {
+          "properties": {
+            "backColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "FillRule": {
+                      "Input": {
+                        "SelectRef": {
+                          "ExpressionName": "Loans.Annual Return (100+ loans)"
+                        }
+                      },
+                      "FillRule": {
+                        "linearGradient3": {
+                          "nullColoringStrategy": {
+                            "strategy": {
+                              "Literal": {
+                                "Value": "'noColor'"
+                              }
+                            }
+                          },
+                          "min": {
+                            "color": {
+                              "Literal": {
+                                "Value": "'#ec8f8f'"
+                              }
+                            },
+                            "value": {
+                              "Literal": {
+                                "Value": "-0.05D"
+                              }
+                            }
+                          },
+                          "mid": {
+                            "color": {
+                              "Literal": {
+                                "Value": "'#ffffff'"
+                              }
+                            },
+                            "value": {
+                              "Literal": {
+                                "Value": "0D"
+                              }
+                            }
+                          },
+                          "max": {
+                            "color": {
+                              "Literal": {
+                                "Value": "'#84b9f3'"
+                              }
+                            },
+                            "value": {
+                              "Literal": {
+                                "Value": "0.05D"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "selector": {
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 1
+                }
+              }
+            ],
+            "metadata": "Loans.Annual Return (100+ loans)"
+          }
+        }
+      ]
+    },
     "query": {
       "queryState": {
         "Rows": {
@@ -60,17 +160,82 @@
                       "Entity": "Loans"
                     }
                   },
-                  "Property": "Annual Return"
+                  "Property": "Annual Return (100+ loans)"
                 }
               },
-              "queryRef": "Loans.Annual Return",
-              "nativeQueryRef": "Annual Return"
+              "queryRef": "Loans.Annual Return (100+ loans)",
+              "nativeQueryRef": "Annual Return (100+ loans)"
             }
           ]
         }
       }
     },
     "visualContainerObjects": {
+      "padding": [
+        {
+          "properties": {
+            "top": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "bottom": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "left": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "right": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "radius": {
+              "expr": {
+                "Literal": {
+                  "Value": "6D"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#d9d9d9'"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "title": [
         {
           "properties": {
@@ -84,7 +249,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Annual risk-adjusted return: credit tier x risk band'"
+                  "Value": "'Return per year: credit tier x risk band'"
                 }
               }
             }

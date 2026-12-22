@@ -263,6 +263,7 @@ def segment_summary(df, by):
         expected_loss=("expected_loss", "sum"),
         net_loss=("net_loss", "sum"),
         profit=("profit", "sum"),
+        underpriced_share=("underpriced", "mean"),
         balance_years=("avg_balance_years", "sum"),
     ).reset_index()
     table["el_rate"] = table["expected_loss"] / table["originations"]

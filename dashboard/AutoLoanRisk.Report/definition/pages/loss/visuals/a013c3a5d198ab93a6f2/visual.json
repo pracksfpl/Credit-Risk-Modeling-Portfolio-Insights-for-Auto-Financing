@@ -3,18 +3,40 @@
   "name": "a013c3a5d198ab93a6f2",
   "position": {
     "x": 16,
-    "y": 368,
+    "y": 392,
     "z": 600,
     "width": 1248,
-    "height": 342,
+    "height": 320,
     "tabOrder": 600
   },
   "visual": {
-    "visualType": "tableEx",
+    "visualType": "pivotTable",
     "drillFilterOtherVisuals": true,
+    "objects": {
+      "columnHeaders": [
+        {
+          "properties": {
+            "autoSizeColumnWidth": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "columnAdjustment": {
+              "expr": {
+                "Literal": {
+                  "Value": "'growToFit'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "query": {
       "queryState": {
-        "Values": {
+        "Rows": {
           "projections": [
             {
               "field": {
@@ -29,7 +51,11 @@
               },
               "queryRef": "Loans.Credit Tier",
               "nativeQueryRef": "Credit Tier"
-            },
+            }
+          ]
+        },
+        "Values": {
+          "projections": [
             {
               "field": {
                 "Measure": {
@@ -108,6 +134,20 @@
                       "Entity": "Loans"
                     }
                   },
+                  "Property": "Net Loss"
+                }
+              },
+              "queryRef": "Loans.Net Loss",
+              "nativeQueryRef": "Net Loss"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
                   "Property": "EL Rate"
                 }
               },
@@ -144,9 +184,92 @@
             }
           ]
         }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Loans"
+                  }
+                },
+                "Property": "Credit Tier"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
       }
     },
     "visualContainerObjects": {
+      "padding": [
+        {
+          "properties": {
+            "top": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "bottom": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "left": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "right": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "radius": {
+              "expr": {
+                "Literal": {
+                  "Value": "6D"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#d9d9d9'"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "title": [
         {
           "properties": {
@@ -160,7 +283,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Pricing by credit tier'"
+                  "Value": "'Pricing by credit tier (choose vintage 2024 to match the report)'"
                 }
               }
             }

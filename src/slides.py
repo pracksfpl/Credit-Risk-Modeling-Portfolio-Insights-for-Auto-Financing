@@ -104,17 +104,24 @@ def add_stat(slide, box, value, caption, color=BLUE):
              [caption], size=16, color=INK, align=PP_ALIGN.CENTER)
 
 
-def new_slide(deck, title, notes):
+def blank_slide(deck, title, notes, box=(0.6, 0.35, 12.1, 0.95), size=28,
+                color=NAVY):
+    """A slide with nothing but a title and speaker notes."""
     slide = deck.slides.add_slide(deck.slide_layouts[5])   # "Title Only"
     heading = slide.shapes.title
-    heading.left, heading.top, heading.width, heading.height = inches(
-        (0.6, 0.35, 12.1, 0.95))
+    heading.left, heading.top, heading.width, heading.height = inches(box)
     heading.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
-    write(heading.text_frame, [title], size=28, bold=True, color=NAVY)
+    write(heading.text_frame, [title], size=size, bold=True, color=color)
+    slide.notes_slide.notes_text_frame.text = notes
+    return slide
+
+
+def new_slide(deck, title, notes):
+    """The standard slide: title, accent line and page number."""
+    slide = blank_slide(deck, title, notes)
     add_panel(slide, (0.62, 1.38, 1.1, 0.07), fill=BLUE)
     add_text(slide, (12.0, 6.98, 0.9, 0.35), [str(len(deck.slides))], size=11,
              color=MUTED, align=PP_ALIGN.RIGHT)
-    slide.notes_slide.notes_text_frame.text = notes
     return slide
 
 
@@ -159,6 +166,13 @@ def style_axes(chart, number_format, size=13):
     value_axis.format.line.fill.background()
 
 
+def add_chart(slide, kind, box, data, alt_text):
+    """`alt_text` is what a screen reader says in place of the chart."""
+    frame = slide.shapes.add_chart(kind, *inches(box), data)
+    frame._element.nvGraphicFramePr.cNvPr.set("descr", alt_text)
+    return frame.chart
+
+
 def add_bar_chart(slide, box, categories, series, colors=(BLUE, ORANGE),
                   number_format="0%", label_format="0.0%", horizontal=False,
                   labels=True):
@@ -168,7 +182,11 @@ def add_bar_chart(slide, box, categories, series, colors=(BLUE, ORANGE),
         data.add_series(name, [float(v) for v in values])
     kind = (XL_CHART_TYPE.BAR_CLUSTERED if horizontal
             else XL_CHART_TYPE.COLUMN_CLUSTERED)
-    chart = slide.shapes.add_chart(kind, *inches(box), data).chart
+    show = "{:.1%}".format if "%" in label_format else "{:.3f}".format
+    values_in_words = [
+        f"{name} - " + ", ".join(f"{c}: {show(v)}" for c, v in zip(categories, values))
+        for name, values in series.items()]
+    chart = add_chart(slide, kind, box, data, ". ".join(["Bar chart", *values_in_words]))
     style_axes(chart, number_format)
     chart.has_title = False
     chart.has_legend = len(series) > 1
@@ -211,8 +229,10 @@ def add_roc_chart(slide, box, predictions, names, results):
     chance.add_data_point(0, 0)
     chance.add_data_point(1, 1)
 
-    chart = slide.shapes.add_chart(
-        XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, *inches(box), data).chart
+    chart = add_chart(
+        slide, XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, box, data,
+        "ROC curves on 2024 loans, with the AUC in brackets: "
+        + ", ".join(s.name for s in list(data)[:-1]))
     style_axes(chart, "0%", size=12)
     chart.has_title = False
     chart.has_legend = True
@@ -236,19 +256,19 @@ def add_roc_chart(slide, box, predictions, names, results):
 # Slides
 # ---------------------------------------------------------------------------
 def title_slide(deck, r):
-    slide = deck.slides.add_slide(deck.slide_layouts[6])   # blank
-    add_panel(slide, (0, 0, 13.333, 7.5), fill=NAVY)
+    slide = blank_slide(
+        deck, config.TITLE,
+        "Introduce the project: a default model for auto loans and what it says "
+        "about the portfolio. Say up front that the data is simulated.",
+        box=(0.85, 1.5, 11.5, 2.5), size=40, color=WHITE)
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = NAVY
     add_panel(slide, (0.9, 4.15, 1.6, 0.08), fill=BLUE)
-    add_text(slide, (0.85, 1.5, 11.5, 2.5), [config.TITLE],
-             size=40, bold=True, color=WHITE, anchor=MSO_ANCHOR.BOTTOM)
     lines = [f"Predicting 24-month default on a simulated portfolio of "
              f"{count(r.portfolio['loans'])} auto loans"]
     if r.author:
         lines.append(r.author)
     add_text(slide, (0.85, 4.4, 11.5, 1.4), lines, size=20, color=WHITE)
-    slide.notes_slide.notes_text_frame.text = (
-        "Introduce the project: a default model for auto loans and what it says "
-        "about the portfolio. Say up front that the data is simulated.")
 
 
 def summary_slide(deck, r):
@@ -642,25 +662,28 @@ def robustness_slide(deck, r):
 def dashboard_slide(deck, r):
     slide = new_slide(
         deck, "A Power BI dashboard lets managers slice the portfolio",
-        "If possible, switch to Power BI and demo the three pages live.")
-    pages = [
-        ("Portfolio Overview", "Loans, dollars, default rate, expected loss "
-         "rate and return; default rate by credit tier, borrower segment and "
-         "vehicle class"),
-        ("Risk Drivers", "Default rate by tier against payment-to-income and "
-         "loan-to-value bands; predicted vs actual by model risk band"),
-        ("Loss and Pricing", "Return by tier and risk band; share of dollars "
-         "lent vs expected loss; pricing table with underpriced share"),
-    ]
-    for i, (name, text) in enumerate(pages):
-        left = 0.6 + i * 4.14
-        add_panel(slide, (left, 1.9, 3.85, 3.6))
-        add_text(slide, (left + 0.2, 2.1, 3.45, 0.5), [name], size=20, bold=True,
-                 color=BLUE)
-        add_text(slide, (left + 0.2, 2.8, 3.45, 2.6), [text], size=17)
-    add_text(slide, (0.6, 5.9, 12.1, 0.8), [
-        "Every page filters by vintage, new/used and vehicle class. "
-        "File: dashboard/AutoLoanRisk.pbip"], size=17)
+        "If possible, switch to Power BI and demo the three pages live. The picture is "
+        "a preview I drew in Python from the same layout and data.")
+    picture = slide.shapes.add_picture(
+        str(config.FIGURE_DIR / "dashboard_overview.png"),
+        *inches((0.62, 1.72, 8.7, 8.7 * 744 / 1280)))
+    picture.line.color.rgb = GRID
+    picture._element.nvPicPr.cNvPr.set(
+        "descr", "Preview of the Portfolio Overview page: five headline numbers and "
+        "the default rate by credit tier, borrower segment and vehicle class")
+    page = {"bold": True, "color": BLUE, "size": 18, "space_after": 2}
+    add_text(slide, (9.6, 1.65, 3.2, 5.0), [
+        ("Portfolio Overview", page),
+        "Default rate by credit tier, borrower segment and vehicle class",
+        ("Risk Drivers", page),
+        "Default rate by payment size and loan-to-value; predicted vs actual on 2024 "
+        "loans",
+        ("Loss and Pricing", page),
+        "Return by tier and risk band; expected loss; share of loans underpriced",
+        ("Filters", page), "Vintage, new or used, vehicle class"], size=15,
+        space_after=14)
+    add_footnote(slide, "Preview drawn in Python, not a Power BI screenshot. "
+                 "File: dashboard/AutoLoanRisk.pbip")
 
 
 def recommendation_slide(deck, r):

@@ -3,15 +3,30 @@
   "name": "00ce877a52ee94d4be60",
   "position": {
     "x": 740,
-    "y": 12,
+    "y": 6,
     "z": 100,
-    "width": 170,
-    "height": 62,
+    "width": 168,
+    "height": 80,
     "tabOrder": 100
   },
   "visual": {
     "visualType": "slicer",
     "drillFilterOtherVisuals": true,
+    "objects": {
+      "data": [
+        {
+          "properties": {
+            "mode": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Dropdown'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "query": {
       "queryState": {
         "Values": {
@@ -34,14 +49,66 @@
         }
       }
     },
-    "objects": {
-      "data": [
+    "visualContainerObjects": {
+      "padding": [
         {
           "properties": {
-            "mode": {
+            "top": {
               "expr": {
                 "Literal": {
-                  "Value": "'Dropdown'"
+                  "Value": "8D"
+                }
+              }
+            },
+            "bottom": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "left": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            },
+            "right": {
+              "expr": {
+                "Literal": {
+                  "Value": "8D"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "border": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "radius": {
+              "expr": {
+                "Literal": {
+                  "Value": "6D"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#d9d9d9'"
+                    }
+                  }
                 }
               }
             }
