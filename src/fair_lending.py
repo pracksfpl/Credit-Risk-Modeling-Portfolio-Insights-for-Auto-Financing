@@ -12,7 +12,6 @@ through features that move with age. Three checks:
 """
 
 import joblib
-import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
@@ -21,7 +20,8 @@ from sklearn.model_selection import cross_val_predict
 from src import config
 from src.features import AGE_PROXIES, CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
 from src.train import SPLINE_FEATURES, make_folds, make_pipeline, split_by_vintage
-from src.utils import load_metrics, load_processed, save_metrics, save_table
+from src.utils import (load_metrics, load_processed, margin_of_error, save_metrics,
+                       save_table)
 
 # Regulation B gives extra protection to applicants aged 62 and over.
 AGE_BINS = [0, 24, 39, 61, 120]
@@ -35,9 +35,7 @@ def age_table(df, approve_at, review_at):
         loans=("loan_id", "size"),
         predicted_default=("pd", "mean"),
         actual_default=(TARGET, "mean"))
-    # How far the actual rate could land from the prediction by chance (95%).
-    p = table["predicted_default"]
-    table["margin"] = 1.96 * np.sqrt(p * (1 - p) / table["loans"])
+    table["margin"] = margin_of_error(table["predicted_default"], table["loans"])
 
     better_outcomes = {
         "approved": df["pd"] <= approve_at,

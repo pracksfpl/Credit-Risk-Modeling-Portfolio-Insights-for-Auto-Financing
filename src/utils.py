@@ -47,3 +47,16 @@ def load_table(name):
 
 def load_processed(name):
     return pd.read_csv(config.PROCESSED_DIR / f"{name}.csv")
+
+
+def margin_of_error(rate, loans):
+    """How far an observed rate can land from `rate` by chance (95%)."""
+    return 1.96 * np.sqrt(rate * (1 - rate) / loans)
+
+
+def bootstrap_interval(data, statistic, draws=1000):
+    """95% interval: recompute a statistic on loans resampled with replacement."""
+    rng = np.random.default_rng(config.RANDOM_SEED)
+    values = [statistic(data.iloc[rng.integers(0, len(data), len(data))])
+              for _ in range(draws)]
+    return np.percentile(values, [2.5, 97.5])

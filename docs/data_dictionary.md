@@ -100,5 +100,8 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | profit | Realized 24-month profit after funding, servicing, fees and losses, $ |
 | avg_balance_years | Balance outstanding over the window, in dollar-years |
 | break_even_apr | APR at which expected 24-month profit is zero |
-| underpriced | True if lender_apr is below break_even_apr |
+| margin | lender_apr minus break_even_apr |
+| underpriced | True if margin is negative |
 | risk_band | A (<3%), B (3-7%), C (7-15%), D (15-30%), E (30%+) |
+| ltv_band | under 95%, 95-110%, 110-120%, 120%+ |
+| margin_band | margin in percentage points, from "-1 or less" to "4 or more" |

@@ -9,6 +9,7 @@
 
 import numpy as np
 import pandas as pd
+from scipy.stats import chi2_contingency
 from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import confusion_matrix, roc_curve
@@ -17,14 +18,17 @@ from sklearn.preprocessing import OneHotEncoder
 
 from src import config, finance
 from src.features import TARGET
-from src.utils import load_processed, save_metrics, save_table
+from src.utils import bootstrap_interval, load_processed, save_metrics, save_table
 
 PTI_BINS = [0, 0.08, 0.12, 0.16, 1]
 PTI_LABELS = ["under 8%", "8-12%", "12-16%", "16%+"]
-LTV_BINS = [0, 0.80, 0.95, 1.10, 10]
-LTV_LABELS = ["under 80%", "80-95%", "95-110%", "110%+"]
+LTV_BINS = [0, 0.95, 1.10, 1.20, 10]
+LTV_LABELS = ["under 95%", "95-110%", "110-120%", "120%+"]
 RISK_BINS = [0, 0.03, 0.07, 0.15, 0.30, 1]
 RISK_LABELS = ["A (<3%)", "B (3-7%)", "C (7-15%)", "D (15-30%)", "E (30%+)"]
+# Percentage points between a loan's APR and its break-even APR.
+MARGIN_BINS = [-1, -0.01, 0, 0.01, 0.02, 0.04, 1]
+MARGIN_LABELS = ["-1 or less", "-1 to 0", "0 to 1", "1 to 2", "2 to 4", "4 or more"]
 STATE_NAMES = ["Current", "30 DPD", "60 DPD", "90+ (default)", "Paid off"]
 
 
@@ -146,45 +150,46 @@ def score_loans(df, payments, recoveries):
     balance_factor = (good["avg_balance_years"].sum()
                       / scheduled_balance_years(good).sum())
     df["break_even_apr"] = break_even_apr(df, balance_factor)
-    df["underpriced"] = df["lender_apr"] < df["break_even_apr"]
+    df["margin"] = df["lender_apr"] - df["break_even_apr"]
+    df["underpriced"] = df["margin"] < 0
     df["risk_band"] = pd.cut(df["pd"], RISK_BINS, labels=RISK_LABELS)
+    df["ltv_band"] = pd.cut(df["ltv"], LTV_BINS, labels=LTV_LABELS)
+    df["margin_band"] = pd.cut(df["margin"], MARGIN_BINS, labels=MARGIN_LABELS,
+                               right=False)
     return df, loss_model, balance_factor
 
 
 # ---------------------------------------------------------------------------
 # Pricing
 # ---------------------------------------------------------------------------
-def pricing_table(df):
-    """Realized results for loans priced above and below break-even."""
-    rows = []
-    for label, group in [("Priced above break-even", df[~df["underpriced"]]),
-                         ("Priced below break-even", df[df["underpriced"]])]:
-        rows.append({
-            "group": label,
-            "loans": len(group),
-            "share_of_loans": len(group) / len(df),
-            "avg_apr": group["lender_apr"].mean(),
-            "median_break_even_apr": group["break_even_apr"].median(),
-            "default_rate": group[TARGET].mean(),
-            "profit": group["profit"].sum(),
-            "annual_return": group["profit"].sum() / group["avg_balance_years"].sum(),
-        })
-    return pd.DataFrame(rows)
+def annual_return(loans):
+    """Profit per dollar of average balance, per year."""
+    return loans["profit"].sum() / loans["avg_balance_years"].sum()
 
 
-def pricing_by_group(df, by):
-    """Where the underpriced loans are, and what each group returned."""
-    grouped = df.groupby(by)
-    return pd.DataFrame({
-        "loans": grouped.size(),
-        "avg_apr": grouped["lender_apr"].mean(),
-        "default_rate": grouped[TARGET].mean(),
-        "underpriced_share": grouped["underpriced"].mean(),
-        "share_of_underpriced": (grouped["underpriced"].sum()
-                                 / df["underpriced"].sum()),
-        "annual_return": (grouped["profit"].sum()
-                          / grouped["avg_balance_years"].sum()),
-    }).reset_index()
+def return_summary(loans):
+    """What the model expected a group of loans to earn, and what it earned."""
+    low, high = bootstrap_interval(loans[["profit", "avg_balance_years"]],
+                                   annual_return)
+    return {
+        "loans": len(loans),
+        "avg_apr": loans["lender_apr"].mean(),
+        "avg_break_even_apr": loans["break_even_apr"].mean(),
+        "default_rate": loans[TARGET].mean(),
+        "underpriced_share": loans["underpriced"].mean(),
+        "expected_return": np.average(loans["margin"],
+                                      weights=loans["avg_balance_years"]),
+        "annual_return": annual_return(loans),
+        "return_low": low,
+        "return_high": high,
+        "profit": loans["profit"].sum(),
+    }
+
+
+def return_table(df, by):
+    """One return summary for every group in the columns `by`."""
+    return pd.DataFrame([{**dict(zip(by, key)), **return_summary(group)}
+                         for key, group in df.groupby(by, observed=True)])
 
 
 def funding_sensitivity(df, rates=(0.025, 0.035, 0.045, 0.055)):
@@ -197,16 +202,16 @@ def funding_sensitivity(df, rates=(0.025, 0.035, 0.045, 0.055)):
     for rate in rates:
         extra = rate - config.COST_OF_FUNDS
         what_if = df.assign(profit=df["profit"] - extra * df["avg_balance_years"],
-                            break_even_apr=df["break_even_apr"] + extra)
-        what_if["underpriced"] = what_if["lender_apr"] < what_if["break_even_apr"]
-        above, below = (row for _, row in pricing_table(what_if).iterrows())
-        by_car = pricing_by_group(what_if, ["condition"]).set_index("condition")
+                            margin=df["margin"] - extra)
+        what_if["underpriced"] = what_if["margin"] < 0
+        below = what_if[what_if["underpriced"]]
         rows.append({
             "cost_of_funds": rate,
-            "underpriced_share": below["share_of_loans"],
-            "new_car_share": by_car.loc["New", "share_of_underpriced"],
-            "underpriced_return": below["annual_return"],
-            "priced_return": above["annual_return"],
+            "underpriced_share": what_if["underpriced"].mean(),
+            "new_car_share": (below["condition"] == "New").mean(),
+            "priced_return": annual_return(what_if[~what_if["underpriced"]]),
+            **{key: value for key, value in return_summary(below).items()
+               if key in ("loans", "annual_return", "return_low", "return_high")},
         })
     return pd.DataFrame(rows)
 
@@ -284,9 +289,6 @@ def cutoff_curve(df, cutoffs):
             "approval_rate": len(approved) / len(df),
             "bad_rate": approved[TARGET].mean(),
             "profit": approved["profit"].sum(),
-            "net_loss": approved["net_loss"].sum(),
-            "annual_return": (approved["profit"].sum()
-                              / approved["avg_balance_years"].sum()),
         })
     return pd.DataFrame(rows)
 
@@ -318,10 +320,9 @@ def roll_rates(payments):
     return matrix.reset_index()
 
 
-def save_heatmap(df, column, bins, labels, name):
-    """Default rate and number of loans by credit tier and band of `column`."""
+def save_heatmap(df, band, name):
+    """Default rate and number of loans by credit tier and band."""
     tiers = [t for t in config.CREDIT_TIERS if t != "No Score"]
-    band = pd.cut(df[column], bins, labels=labels).rename("band")
     grouped = df.groupby(["credit_tier", band], observed=False)[TARGET]
     save_table(grouped.mean().unstack().reindex(tiers).reset_index(),
                f"heatmap_{name}")
@@ -353,8 +354,8 @@ def save_segment_tables(df, payments):
                      .dropna(how="all").reset_index())
         save_table(table, f"segment_{column}")
     save_table(segment_summary(df, ["credit_tier", "risk_band"]), "tier_by_risk_band")
-    save_heatmap(df, "pti_ratio", PTI_BINS, PTI_LABELS, "pti")
-    save_heatmap(df, "ltv", LTV_BINS, LTV_LABELS, "ltv")
+    save_heatmap(df, pd.cut(df["pti_ratio"], PTI_BINS, labels=PTI_LABELS), "pti")
+    save_heatmap(df, "ltv_band", "ltv")
     save_table(vintage_curves(df), "vintage_curves")
     save_table(roll_rates(payments), "roll_rates")
     save_table(df.groupby("vehicle_class").agg(
@@ -364,22 +365,45 @@ def save_segment_tables(df, payments):
 
 
 def analyze_pricing(df, test, balance_factor):
-    table = pricing_table(test)
+    """Compare every APR with the loan's break-even APR."""
+    side = np.where(test["underpriced"], "Priced below break-even",
+                    "Priced above break-even")
+    table = return_table(test.assign(group=side), ["group"])
     save_table(table, "pricing_test")
-    save_table(pricing_by_group(test, ["condition"]), "pricing_by_condition")
-    save_table(pricing_by_group(test, ["credit_tier", "condition"]),
+    save_table(return_table(test, ["margin_band"]), "return_by_margin")
+    save_table(return_table(test, ["condition"]), "pricing_by_condition")
+    save_table(return_table(test, ["credit_tier", "condition"]),
                "pricing_by_tier_condition")
     save_table(funding_sensitivity(test), "funding_sensitivity")
     save_table(example_pair(test), "example_pair")
+
+    # The remaining tables use every vintage, to get enough loans per group.
+    period = np.where(df["vintage"] < config.TEST_VINTAGE, "2022-2023", "2024")
+    save_table(return_table(df.assign(period=period)[df["underpriced"]],
+                            ["period", "condition"]), "underpriced_by_condition")
+    save_table(return_table(df, ["ltv_band"]), "return_by_ltv")
+    save_table(return_table(df, ["credit_tier", "ltv_band"]), "return_by_tier_ltv")
+    high_ltv = df["ltv"] > LTV_BINS[-2]
+
     above, below = table.iloc[0], table.iloc[1]
+    underpriced = test[test["underpriced"]]
+    shortfall = -underpriced["margin"] * underpriced["avg_balance_years"]
+    new = underpriced["condition"] == "New"
     save_metrics("pricing", {
         "balance_factor": balance_factor,
-        "underpriced_share": below["share_of_loans"],
+        "underpriced_share": test["underpriced"].mean(),
         "underpriced_return": below["annual_return"],
+        "underpriced_return_interval": [below["return_low"], below["return_high"]],
         "priced_return": above["annual_return"],
+        "shortfall": shortfall.sum(),
+        "new_share_of_underpriced": new.mean(),
+        "new_share_of_shortfall": shortfall[new].sum() / shortfall.sum(),
+        "high_ltv_loans": int(high_ltv.sum()),
+        "high_ltv_return": annual_return(df[high_ltv]),
+        "other_ltv_return": annual_return(df[~high_ltv]),
         "promo_loans": int((df["apr"] == 0).sum()),
     })
-    print(f"  {below['share_of_loans']:.1%} of 2024 loans underpriced: they returned "
+    print(f"  {test['underpriced'].mean():.1%} of 2024 loans underpriced: they returned "
           f"{below['annual_return']:+.1%} a year, the rest {above['annual_return']:+.1%}")
 
 
@@ -416,6 +440,9 @@ def analyze_losses(df, test, recoveries, loss_model):
     save_table(backtest_by_tier(test), "backtest_by_tier")
     stress, stress_totals = stress_test(df, recoveries)
     save_table(stress, "stress_test")
+    loss_interval = bootstrap_interval(test[["net_loss"]],
+                                       lambda sample: sample["net_loss"].sum())
+    _, vintage_p_value, _, _ = chi2_contingency(pd.crosstab(df["vintage"], df[TARGET]))
 
     lgd_model, payments_made = loss_model
     total, expected = df["loan_amount"].sum(), df["expected_loss"].sum()
@@ -432,7 +459,7 @@ def analyze_losses(df, test, recoveries, loss_model):
         "el_rate": expected / total,
         "net_loss": df["net_loss"].sum(),
         "profit": df["profit"].sum(),
-        "annual_return": df["profit"].sum() / df["avg_balance_years"].sum(),
+        "annual_return": annual_return(df),
         "avg_lgd": loss_given_default(recoveries).mean(),
         "lgd_per_10pt_ltv": lgd_model["line"].coef_[-1] / 10,
         "payments_before_default": payments_made,
@@ -440,6 +467,8 @@ def analyze_losses(df, test, recoveries, loss_model):
         "subprime_share_of_expected_loss": subprime["expected_loss"].sum() / expected,
         "test_predicted_loss": test["expected_loss"].sum(),
         "test_actual_loss": test["net_loss"].sum(),
+        "test_actual_loss_interval": list(loss_interval),
+        "vintage_p_value": vintage_p_value,
         "stress_base_el": stress_totals["base_el"],
         "stress_el": stress_totals["stressed_el"],
         "stress_increase": stress_totals["stressed_el"] / stress_totals["base_el"] - 1,

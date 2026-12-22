@@ -14,8 +14,8 @@ def results_block(r):
         label = f"**{name}**" if name == r.champion_name else name
         rows.append(f"| {label} | {m['auc']:.3f} | {m['ks']:.3f} | {m['brier']:.4f} |")
     p, pr = r.portfolio, r.pricing
-    drivers = join_words(x.lower() for x in r.importance["label"].head(4))
-    new = r.tables["pricing_by_condition"].set_index("condition").loc["New"]
+    drivers = join_words(x.lower() for x in r.importance["label"].head(3))
+    low, high = pr["underpriced_return_interval"]
     bullets = [
         f"- **Strongest predictors:** {drivers}.",
         f"- **Ranking power:** the riskiest 20% of loans hold "
@@ -23,10 +23,13 @@ def results_block(r):
         f"- **Pricing:** assuming a {pct(config.COST_OF_FUNDS)} funding cost, "
         f"{pct(pr['underpriced_share'], 0)} of 2024 loans were priced below the "
         f"model's break-even APR and returned "
-        f"{signed_pct(pr['underpriced_return'])} a year, against "
+        f"{signed_pct(pr['underpriced_return'])} a year (95% interval "
+        f"{signed_pct(low)} to {signed_pct(high)}), against "
         f"{signed_pct(pr['priced_return'])} for the rest. "
-        f"{pct(new['share_of_underpriced'], 0)} of the underpriced loans were for "
-        f"new cars.",
+        f"{pct(pr['new_share_of_underpriced'], 0)} of them were for new cars.",
+        f"- **Loan-to-value:** the APR does not rise with it, although the risk does. "
+        f"Loans above 120% returned {signed_pct(pr['high_ltv_return'])} a year, "
+        f"against {signed_pct(pr['other_ltv_return'])} for all others.",
         f"- **Concentration:** subprime tiers are "
         f"{pct(p['subprime_share_of_originations'])} of dollars lent and "
         f"{pct(p['subprime_share_of_expected_loss'])} of expected loss.",

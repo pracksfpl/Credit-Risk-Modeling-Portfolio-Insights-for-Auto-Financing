@@ -15,14 +15,15 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.lib.utils import ImageReader
-from reportlab.platypus import (Image, KeepTogether, ListFlowable, PageBreak,
-                                Paragraph, Preformatted, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable,
+                                PageBreak, Paragraph, Preformatted,
+                                SimpleDocTemplate, Spacer, Table, TableStyle)
 
 rl_config.invariant = 1   # no timestamps, so rebuilding gives the same file
 
 PAGE_WIDTH = letter[0] - 1.8 * inch
-MAX_IMAGE_HEIGHT = 3.6 * inch
+MAX_IMAGE_HEIGHT = 3.1 * inch
 INK = colors.HexColor("#191919")
 MUTED = colors.HexColor("#555555")
 HEADER_FILL = colors.HexColor("#e3eefc")
@@ -32,7 +33,8 @@ RULE = colors.HexColor("#c2c2c2")
 def make_styles():
     base = getSampleStyleSheet()
     body = ParagraphStyle("body", parent=base["BodyText"], fontName="Helvetica",
-                          fontSize=10, leading=13.5, textColor=INK, spaceAfter=6)
+                          fontSize=10, leading=13.5, textColor=INK, spaceAfter=6,
+                          allowWidows=0, allowOrphans=0)
     heading = dict(parent=body, fontName="Helvetica-Bold", keepWithNext=True)
     return {
         "body": body,
@@ -65,16 +67,21 @@ def inline(text):
     return text
 
 
+def column_widths(rows):
+    """Fit each column to its longest text. If that is too wide, wrap the widest."""
+    needed = [max(stringWidth(row[i], "Helvetica-Bold", 8.5) for row in rows) + 14
+              for i in range(len(rows[0]))]
+    excess = max(sum(needed) - PAGE_WIDTH, 0)
+    needed[needed.index(max(needed))] -= excess
+    return [PAGE_WIDTH * width / sum(needed) for width in needed]
+
+
 def make_table(lines, styles):
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
             for line in lines if not re.fullmatch(r"\|[-| :]+\|", line.strip())]
-    # Column widths follow the longest text in each column, plus some padding.
-    longest = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    weights = [min(max(n, 5), 45) + 3 for n in longest]
-    widths = [PAGE_WIDTH * w / sum(weights) for w in weights]
     cells = [[Paragraph(inline(f"**{c}**" if i == 0 and c else c), styles["cell"])
               for c in row] for i, row in enumerate(rows)]
-    table = Table(cells, colWidths=widths, repeatRows=1)
+    table = Table(cells, colWidths=column_widths(rows), repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), HEADER_FILL),
         ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
@@ -129,6 +136,7 @@ def parse(markdown, base_dir, styles):
         heading = re.fullmatch(r"(#{1,3}) (.+)", block)
         if heading:
             style = {1: "title", 2: "h2", 3: "h3"}[len(heading.group(1))]
+            story.append(CondPageBreak(1.2 * inch))   # no heading alone at the bottom
             story.append(Paragraph(inline(heading.group(2)), styles[style]))
         elif image:
             add_together(make_image((base_dir / image.group(2)).resolve(),

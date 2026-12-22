@@ -1,3 +1,3 @@
-group,loans,share_of_loans,avg_apr,median_break_even_apr,default_rate,profit,annual_return
-Priced above break-even,4182,0.884144,0.104653,0.0626088,0.065758,6.16593e+06,0.0310754
-Priced below break-even,548,0.115856,0.0633327,0.0600632,0.0638686,-198577,-0.00674208
+group,loans,avg_apr,avg_break_even_apr,default_rate,underpriced_share,expected_return,annual_return,return_low,return_high,profit
+Priced above break-even,4182,0.104653,0.0709723,0.065758,0,0.030313,0.0310754,0.0284633,0.0333892,6.16593e+06
+Priced below break-even,548,0.0633327,0.0727319,0.0638686,1,-0.00858525,-0.00674208,-0.0130064,-0.00135735,-198577

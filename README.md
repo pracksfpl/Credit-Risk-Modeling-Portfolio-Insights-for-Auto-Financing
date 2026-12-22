@@ -20,9 +20,10 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 | Random Forest | 0.774 | 0.440 | 0.0560 |
 | Credit score only | 0.761 | 0.403 | 0.0562 |
 
-- **Strongest predictors:** credit score, debt-to-income, payment-to-income and employment type.
+- **Strongest predictors:** credit score, debt-to-income and loan-to-value.
 - **Ranking power:** the riskiest 20% of loans hold 57% of defaults.
-- **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year, against +3.1% for the rest. 84% of the underpriced loans were for new cars.
+- **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year (95% interval -1.3% to -0.1%), against +3.1% for the rest. 84% of them were for new cars.
+- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned +0.2% a year, against +2.2% for all others.
 - **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
 - **Stress test:** expected loss rises from $12.1M to $17.8M.
 - **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.799 on loans still open.

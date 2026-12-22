@@ -8,7 +8,8 @@ false, the test here fails and the text has to be rewritten.
 import pytest
 
 from src import config
-from src.results import bands_for_tier, leading_vintage, load_results
+from src.results import (bands_for_tier, expected_inside_interval, leading_vintage,
+                         load_results, underpriced_grid)
 
 pytestmark = pytest.mark.skipif(not config.METRICS_FILE.exists(),
                                 reason="run python run_pipeline.py first")
@@ -22,6 +23,24 @@ def r():
 def test_model_beats_the_credit_score_alone(r):
     low, _ = r.test["champion_vs"]["Credit score only"]
     assert low > 0
+
+
+def test_predictions_are_on_target_for_2024(r):
+    gap = abs(r.champion["mean_predicted"] - r.champion["actual_rate"])
+    assert gap < r.test["calibration_margin"]
+    low, high = r.portfolio["test_actual_loss_interval"]
+    assert low < r.portfolio["test_predicted_loss"] < high
+
+
+def test_feature_ranking(r):
+    logistic, forest = (list(r.tables[f"importance_{name}"]["label"])
+                        for name in ("logistic", "forest"))
+    assert logistic[0] == forest[0] == "Credit score"
+    assert logistic[1] == forest[1] == "Debt-to-income"
+    assert logistic[2] == "Loan-to-value" != forest[2]
+    # "The black lines overlap from there on."
+    rows = r.tables["importance_logistic"]
+    assert rows["lowest"][2] < rows["highest"][3]
 
 
 def test_curves_fix_part_of_the_super_prime_error(r):
@@ -38,12 +57,13 @@ def test_default_rate_rises_as_tier_falls(r):
 def test_affordability_and_ltv_matter_within_a_tier(r):
     assert r.heat_pti.loc["Prime", "16%+"] > 1.5 * r.heat_pti.loc["Prime", "under 8%"]
     subprime = r.heat_ltv.loc["Subprime"]
-    assert subprime["110%+"] > 1.3 * subprime["95-110%"]
+    assert subprime["120%+"] > 1.3 * subprime["95-110%"]
 
 
 def test_2022_loans_are_the_worst_vintage(r):
     worst, since = leading_vintage(r)
     assert worst == 2022 and since <= 18
+    assert r.portfolio["vintage_p_value"] > 0.10     # "could be chance"
 
 
 def test_simulation_is_close_to_published_figures(r):
@@ -81,22 +101,55 @@ def test_tier_returns(r):
 
 
 def test_underpriced_loans_lose_money(r):
-    assert r.pricing["underpriced_return"] < 0 < r.pricing["priced_return"]
+    _, high = r.pricing["underpriced_return_interval"]
+    assert high < 0 < r.pricing["priced_return"]
     # "The two groups default at about the same rate."
     rates = r.tables["pricing_test"]["default_rate"]
     assert abs(rates[0] - rates[1]) < 0.01
 
 
+def test_realized_returns_follow_the_expected_ones(r):
+    table = r.tables["return_by_margin"]
+    assert table["annual_return"].is_monotonic_increasing
+    inside, groups = expected_inside_interval(r)
+    assert inside >= groups - 1
+    # "Loans less than a point short roughly broke even."
+    assert table["return_low"][1] < 0 < table["return_high"][1]
+    assert table["return_high"][0] < 0
+
+
 def test_most_underpriced_loans_are_new_cars(r):
     cars = r.tables["pricing_by_condition"].set_index("condition")
-    assert cars.loc["New", "share_of_underpriced"] > 0.5
     assert cars.loc["New", "loans"] < cars.loc["Used", "loans"]
-    assert cars.loc["New", "annual_return"] < cars.loc["Used", "annual_return"]
+    assert r.pricing["new_share_of_underpriced"] > 0.5
+    assert r.pricing["new_share_of_shortfall"] > 0.5
+    assert underpriced_grid(r).loc["Super Prime", "New"] > 0.4
+    # "The larger 2022-2023 groups came in close to what was expected."
+    groups = r.tables["underpriced_by_condition"]
+    early = groups[groups["period"] == "2022-2023"]
+    assert (early["annual_return"] - early["expected_return"]).abs().max() < 0.005
+    assert early["expected_return"].between(early["return_low"],
+                                            early["return_high"]).all()
+
+
+def test_apr_ignores_loan_to_value_but_break_even_does_not(r):
+    table = r.tables["return_by_tier_ltv"]
+    for tier, rise in [("Prime", 0.015), ("Subprime", 0.05)]:
+        rows = table[table["credit_tier"] == tier]
+        assert rows["avg_apr"].max() - rows["avg_apr"].min() < 0.005
+        assert rows["avg_break_even_apr"].is_monotonic_increasing
+        change = rows["avg_break_even_apr"].iloc[-1] - rows["avg_break_even_apr"].iloc[0]
+        assert change > rise
+    # The advice is to act above 120%, not 110%.
+    bands = r.tables["return_by_ltv"].set_index("ltv_band")
+    assert bands.loc["120%+", "return_high"] < bands.loc["110-120%", "return_low"]
+    assert bands.loc["110-120%", "return_low"] > 0
 
 
 def test_pricing_pattern_holds_at_every_funding_cost(r):
     table = r.tables["funding_sensitivity"]
-    assert (table["underpriced_return"] < 0).all()
+    assert (table["annual_return"] < 0).all()
+    assert (table["return_high"] < 0).tolist() == [False, True, True, True]
     assert (table["priced_return"] > 0).all()
     assert (table["new_car_share"] > 0.5).all()
     # The row for the assumed rate must repeat the main result.
@@ -127,7 +180,7 @@ def test_pricing_not_declining_is_the_lever(r):
 def test_late_payment_is_a_strong_warning(r):
     e = r.early
     assert e["flagged_default_rate"] > 3 * e["clean_default_rate"]
-    assert e["early"]["auc"] > e["origination"]["auc"]
+    assert e["auc_gain"][0] > 0
 
 
 def test_sixty_days_late_usually_ends_in_default(r):

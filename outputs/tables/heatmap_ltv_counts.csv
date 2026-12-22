@@ -1,6 +1,6 @@
-credit_tier,under 80%,80-95%,95-110%,110%+
-Deep Subprime,3,22,397,54
-Subprime,12,67,1174,166
-Near Prime,53,251,1682,243
-Prime,569,1829,5073,782
-Super Prime,311,756,1216,187
+credit_tier,under 95%,95-110%,110-120%,120%+
+Deep Subprime,25,397,16,38
+Subprime,79,1174,65,101
+Near Prime,304,1682,104,139
+Prime,2398,5073,387,395
+Super Prime,1067,1216,103,84

@@ -8,9 +8,10 @@ from src import config
 from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 from src.generate_data import MAX_DTI, MAX_PTI
 from src.markdown_pdf import markdown_to_pdf
-from src.results import (bands_for_tier, benchmark_rows, count, gap_is_meaningful,
-                         join_words, leading_vintage, load_results, money, pct,
-                         signed_pct, underpriced_grid)
+from src.results import (bands_for_tier, benchmark_rows, count,
+                         expected_inside_interval, gap_is_meaningful, join_words,
+                         leading_vintage, load_results, money, pct,
+                         return_with_interval, signed_pct, underpriced_grid)
 from src.train import model_grid
 
 # Captions in the order the figures appear; figure() adds the numbers.
@@ -27,6 +28,8 @@ CAPTIONS = {
     "feature_importance": "Permutation importance, top ten features.",
     "loss_concentration": "Share of dollars lent versus share of expected loss.",
     "return_by_tier_band": "Risk-adjusted return by credit tier and model risk band.",
+    "return_by_margin": "Expected and realized return by pricing margin.",
+    "ltv_pricing": "The APR stays flat as loan-to-value rises; break-even does not.",
     "cutoff_tradeoff": "Approval rate, default rate and profit by maximum PD approved.",
     "stress_test": "Expected loss rate by tier, base versus stress.",
 }
@@ -72,8 +75,8 @@ def figure(name):
 
 def summary_section(r):
     p, pr, c = r.portfolio, r.pricing, r.champion
-    drivers = join_words(label.lower() for label in r.importance["label"].head(4))
-    new = r.tables["pricing_by_condition"].set_index("condition").loc["New"]
+    drivers = join_words(label.lower() for label in r.importance["label"].head(3))
+    low, high = pr["underpriced_return_interval"]
     return f"""## Summary
 
 This project builds a model that estimates the chance an auto loan defaults
@@ -93,8 +96,12 @@ originated 2022-2024.
 - **{pct(pr['underpriced_share'], 0)}** of 2024 loans carried an APR below the
   model's break-even rate, assuming the lender funds itself at
   {pct(config.COST_OF_FUNDS)}. They returned {signed_pct(pr['underpriced_return'])} a
-  year, against {signed_pct(pr['priced_return'])} for the rest.
-  {pct(new['share_of_underpriced'], 0)} of the underpriced loans were for new cars.
+  year (95% interval {signed_pct(low)} to {signed_pct(high)}), against
+  {signed_pct(pr['priced_return'])} for the rest.
+  {pct(pr['new_share_of_underpriced'], 0)} of them were for new cars.
+- The APR does not rise with loan-to-value, although the risk does. Loans above 120%
+  returned {signed_pct(pr['high_ltv_return'])} a year, against
+  {signed_pct(pr['other_ltv_return'])} for all others.
 - Subprime and deep subprime are {pct(p['subprime_share_of_originations'])} of
   dollars lent but {pct(p['subprime_share_of_expected_loss'])} of expected loss.
 - In a recession-style stress test, expected loss rises
@@ -104,7 +111,7 @@ originated 2022-2024.
 
 - Add a model-based break-even APR check to pricing, starting with new-car
   loans.
-- Tighten loan-to-value limits for subprime borrowers.
+- Raise the APR with loan-to-value, or require more money down above 120%.
 - Contact any borrower who pays late in the first six months.
 """
 
@@ -230,6 +237,7 @@ The final models use {len(NUMERIC_FEATURES)} numeric and
 def exploration_section(r):
     pti, ltv = r.heat_pti, r.heat_ltv
     vintage = r.tables["segment_vintage"].set_index("vintage")["default_rate"]
+    chance = r.portfolio["vintage_p_value"]
     classes = r.tables["lgd_by_class"].set_index("vehicle_class")
     underwater = classes["avg_months_underwater"]
     worst, best = underwater.idxmax(), underwater.idxmin()
@@ -243,8 +251,8 @@ Credit tier separates risk well, but there is a lot of variation inside each
 tier. Among prime borrowers, the default rate is
 {pct(pti.loc['Prime', 'under 8%'])} when the payment is under 8% of income and
 {pct(pti.loc['Prime', '16%+'])} when it is 16% or more. For subprime borrowers,
-a loan-to-value of 110% or more goes with a
-{pct(ltv.loc['Subprime', '110%+'])} default rate, compared with
+a loan-to-value of 120% or more goes with a
+{pct(ltv.loc['Subprime', '120%+'])} default rate, compared with
 {pct(ltv.loc['Subprime', '95-110%'])} at 95-110%.
 
 {figure("risk_heatmaps")}
@@ -272,9 +280,10 @@ more slowly, so expected loss (section 8) rises from
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
-The {worst_vintage} loans have been the worst since month {since}. In the
-simulation, those buyers paid inflated used-car prices and lost equity as prices
-came back down.
+The {worst_vintage} loans ran highest from month {since} on, as the simulation
+intends: those buyers paid inflated used-car prices and lost equity as prices came
+back down. The differences are small, though, and could be chance (chi-square test,
+p = {chance:.2f}).
 
 {figure("vintage_curves")}
 """
@@ -356,9 +365,6 @@ def results_section(r):
             "effectively tied. A tie favors the model that is easier to explain "
             "to a credit committee or a regulator.")
     low, high = test["champion_vs"]["Credit score only"]
-    bias = c["mean_predicted"] - c["actual_rate"]
-    direction = "above" if bias > 0 else "below"
-    better = c["actual_rate"] < r.training["train_default_rate"]
     matrix = [["Actually defaulted", count(cut["true_positives"]),
                count(cut["false_negatives"])],
               ["Actually repaid", count(cut["false_positives"]),
@@ -376,11 +382,10 @@ Precision looks low because only {pct(c['actual_rate'])} of loans default:
 even a good model flags many borrowers who end up paying.
 
 **Calibration.** The average predicted probability is
-{pct(c['mean_predicted'])} against an actual rate of {pct(c['actual_rate'])},
-{abs(bias) * 100:.1f} points {direction}. The 2024 vintage performed
-{"better" if better else "worse"} than the training years, so the model should
-be recalibrated as new data arrives.
-The score distribution itself barely moved (population stability index
+{pct(c['mean_predicted'])} against an actual rate of {pct(c['actual_rate'])}. With
+{count(r.training['test_loans'])} loans the margin of error is
+{test['calibration_margin'] * 100:.1f} points, so the predictions are on target. The
+score distribution barely moved either (population stability index
 {test['psi']:.3f}; under 0.10 is considered stable).
 
 {figure("calibration")}
@@ -396,7 +401,7 @@ The score distribution itself barely moved (population stability index
 {pct(cut['flag_cutoff'])} (the KS-optimal point on training data) go to manual
 review. That flags {pct(cut['flag_rate'], 0)} of loans, catches
 {pct(cut['recall'], 0)} of defaults, and is right {pct(cut['precision'], 0)} of
-the time.
+the time:
 
 {table(["", "Flagged", "Not flagged"], matrix)}
 """
@@ -410,13 +415,19 @@ def predictor_section(r):
     odds = r.tables["odds_ratios"].set_index("term")["odds_ratio"]
     tested = len(odds)
     lgd = r.lgd
-    forest_top = set(r.tables["importance_forest"]["label"].head(5))
-    shared = [label.lower() for label in
-              r.tables["importance_logistic"]["label"].head(5) if label in forest_top]
+    logistic, forest = (r.tables[f"importance_{name}"]["label"].str.lower()
+                        for name in ("logistic", "forest"))
     return f"""## 7. What predicts default
 
-Permutation importance measures how much test AUC drops when one feature is
-shuffled. Both models rank {join_words(shared)} in their top five.
+Permutation importance measures how much AUC drops when one feature is shuffled. I
+measured it on loans the model had not seen, the five held-out folds and the 2024
+vintage, and averaged the six results. One group alone has too few defaults to rank
+the smaller effects.
+
+{logistic[0].capitalize()} matters most by far in both models, followed by
+{logistic[1]}. After that they disagree: the logistic regression puts
+{logistic[2]} third, and the forest {forest[2]}. The black lines overlap from there
+on, so the exact order is uncertain.
 
 {figure("feature_importance")}
 
@@ -490,7 +501,7 @@ def loss_section(r):
                  pct(row.actual_default), money(row.predicted_loss),
                  money(row.actual_loss)]
                 for row in r.tables["backtest_by_tier"].itertuples()]
-    error = p["test_predicted_loss"] / p["test_actual_loss"] - 1
+    low, high = p["test_actual_loss_interval"]
     return f"""## 8. Portfolio insights
 
 ### Expected loss
@@ -511,8 +522,8 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 Across the portfolio expected loss is {money(p['expected_loss'])}
 ({pct(p['el_rate'], 2)} of dollars lent). As a back-test, the method predicted
 {money(p['test_predicted_loss'])} of losses for the 2024 vintage and
-{money(p['test_actual_loss'])} actually occurred
-({pct(abs(error), 0)} {"over" if error > 0 else "under"}):
+{money(p['test_actual_loss'])} actually occurred. The difference is within the margin
+of error (95% interval for the actual figure: {money(low)} to {money(high)}).
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
@@ -556,16 +567,10 @@ def pricing_section(r):
     groups = r.tables["pricing_test"]
     above, below = (row for _, row in groups.iterrows())
     rows = [[row.group, count(row.loans), pct(row.avg_apr), pct(row.default_rate),
-             signed_pct(row.annual_return), money(row.profit)]
+             return_with_interval(row), money(row.profit)]
             for row in groups.itertuples()]
-    cars = r.tables["pricing_by_condition"].set_index("condition")
-    new, used = cars.loc["New"], cars.loc["Used"]
-    tier_rows = [[tier, pct(row["New"]), pct(row["Used"])]
-                 for tier, row in underpriced_grid(r).iterrows()]
-    funding = [[pct(row.cost_of_funds), pct(row.underpriced_share),
-                pct(row.new_car_share, 0), signed_pct(row.underpriced_return),
-                signed_pct(row.priced_return)]
-               for row in r.tables["funding_sensitivity"].itertuples()]
+    inside, bands = expected_inside_interval(r)
+    far_below = r.tables["return_by_margin"].iloc[0]
     return f"""### Is each loan priced for its risk?
 
 For every loan I solved for the APR at which expected profit is zero:
@@ -580,39 +585,91 @@ average balance by {pct(1 - pr['balance_factor'], 0)}.
 
 On the 2024 vintage, which played no part in building the model:
 
-{table(["Group", "Loans", "Avg APR", "Default rate", "Annual return",
+{table(["Group", "Loans", "Avg APR", "Default rate", "Annual return (95% interval)",
         "24-month profit"], rows)}
 
 The two groups default at about the same rate. The second one simply charges
 {(above['avg_apr'] - below['avg_apr']) * 100:.1f} points less.
 
-**New cars are where the problem is.** They are
-{pct(new['loans'] / (new['loans'] + used['loans']), 0)} of the 2024 loans but
-{pct(new['share_of_underpriced'], 0)} of the underpriced ones. New-car rates are so
-competitive that a little extra risk wipes out the margin: new-car loans returned
-{signed_pct(new['annual_return'])} a year, against
-{signed_pct(used['annual_return'])} for used cars. Share of loans priced below
-break-even:
+**Can the break-even rate be trusted?** I sorted the 2024 loans by the gap between
+their APR and their break-even APR. Realized returns rise with the gap and land close
+to what the model expected: in {inside} of {bands} groups the expected return is
+inside the 95% interval. Loans less than a point short roughly broke even, so the
+money was lost on the {count(far_below['loans'])} loans that were further below.
 
-{table(["Credit tier", "New cars", "Used cars"], tier_rows)}
+{figure("return_by_margin")}
+
+{new_car_text(r)}
+
+{ltv_text(r)}
 
 {example_table(r)}
 
-**How much depends on the funding cost?** The {pct(config.COST_OF_FUNDS)} rate is my
-assumption, so I repeated the test with others:
-
-{table(["Funding cost", "Loans below break-even", "Of those, new cars",
-        "Return, below", "Return, above"], funding)}
-
-The share of underpriced loans moves a lot, so the
-{pct(pr['underpriced_share'], 0)} should never be quoted without its assumption. The
-pattern does not change: at every rate, loans below break-even lose money and most
-of them are new-car loans.
+{funding_text(r)}
 
 The {count(pr['promo_loans'])} loans with a 0% promotional APR are judged at the
 rate the lender actually earns after the carmaker's subsidy, so none is flagged
 just for being a promotion.
 """
+
+
+def new_car_text(r):
+    pr = r.pricing
+    loans = r.tables["pricing_by_condition"].set_index("condition")["loans"]
+    share = underpriced_grid(r)["New"]
+    groups = r.tables["underpriced_by_condition"]
+    rows = [[f"{row.period}, {row.condition.lower()} cars", count(row.loans),
+             signed_pct(row.expected_return), return_with_interval(row)]
+            for row in groups.itertuples()]
+    return f"""**Most underpriced loans are for new cars.** New cars are
+{pct(loans['New'] / loans.sum(), 0)} of the 2024 loans, but
+{pct(pr['new_share_of_underpriced'], 0)} of the underpriced ones and
+{pct(pr['new_share_of_shortfall'], 0)} of the {money(pr['shortfall'])} those loans were
+expected to fall short. New-car rates are so competitive that a little extra risk
+wipes out the margin: {pct(share['Super Prime'], 0)} of super prime new-car loans are
+below break-even, and {pct(share['Prime'], 0)} of prime ones.
+
+{table(["Underpriced loans", "Loans", "Expected return",
+        "Realized return (95% interval)"], rows)}
+
+The 2024 used-car figure rests on only {count(groups['loans'].iloc[-1])} loans, so its
+interval is very wide. The larger 2022-2023 groups, whose default
+probabilities come from models that had not seen those loans, came in close to what
+was expected."""
+
+
+def ltv_text(r):
+    pr = r.pricing
+    return f"""**The APR ignores loan-to-value.** The simulated lender sets rates by
+credit tier, term, year, and new or used. Loan-to-value is not on that list, and it
+shows:
+
+{figure("ltv_pricing")}
+
+Across all tiers and years, the {count(pr['high_ltv_loans'])} loans above 120% returned
+{signed_pct(pr['high_ltv_return'])} a year, against
+{signed_pct(pr['other_ltv_return'])} for the rest. I built the lender this way, so the
+lesson is that the method can find such a gap, not that real lenders leave one."""
+
+
+def funding_text(r):
+    funding = r.tables["funding_sensitivity"]
+    rows = [[pct(row.cost_of_funds), pct(row.underpriced_share),
+             pct(row.new_car_share, 0), return_with_interval(row),
+             signed_pct(row.priced_return)] for row in funding.itertuples()]
+    lowest = funding.iloc[0]
+    return f"""**How much depends on the funding cost?** The {pct(config.COST_OF_FUNDS)}
+rate is my assumption, so I repeated the 2024 test with others:
+
+{table(["Funding cost", "Loans below break-even", "Of those, new cars",
+        "Return, below (95% interval)", "Return, above"], rows)}
+
+The share of underpriced loans moves a lot, so the
+{pct(r.pricing['underpriced_share'], 0)} should never be quoted without its assumption.
+The pattern is steadier: at every rate most of these loans are for new cars, and as a
+group they return less than zero. The evidence is weakest at
+{pct(lowest['cost_of_funds'])}, where only {count(lowest['loans'])} loans qualify and
+the interval includes zero."""
 
 
 def cutoff_section(r):
@@ -685,7 +742,7 @@ divided by the best band's share:
 - **Accuracy.** In every band the prediction is within the margin of error of the
   actual rate, so the model does not overstate risk for any age group.
 - **Approval.** At the cutoff from section 8, at least
-  {pct(ages['approved'].min(), 0)} of every band is approved.
+  {pct(ages['approved'].min())} of every band is approved.
 - **Review.** The review flag from section 6 would catch
   {pct(1 - young['not_reviewed'], 0)} of borrowers under 25 but
   {pct(1 - old['not_reviewed'], 0)} of those 62 or older. The impact ratio for the
@@ -706,6 +763,7 @@ not be tested.
 
 def early_section(r):
     e = r.early
+    low, high = e["auc_gain"]
     top = join_words(label.lower() for label in
                      r.tables["importance_early"]["label"].head(3))
     return f"""## 10. Early-warning model
@@ -718,18 +776,22 @@ open after month 6, so no outcome leaks into the features.
 
 On the {count(e['loans'])} still-open 2024 loans, AUC improves from
 {e['origination']['auc']:.3f} with the origination score to
-{e['early']['auc']:.3f}. The most important features are {top}.
+{e['early']['auc']:.3f} (95% interval for the gain: {low:.3f} to {high:.3f}). The most
+important features are {top}.
 
-**A simple rule works too.** {pct(e['flagged_share'])} of these loans had at least
-one late payment in the first six months. They went on to default at
-{pct(e['flagged_default_rate'], 0)}, versus {pct(e['clean_default_rate'])} for loans
-with no late payments, and they account for {pct(e['flagged_capture'], 0)} of later
-defaults.
+**A simple rule works too.** {count(e['flagged_loans'])} of these loans
+({pct(e['flagged_share'])}) had at least one late payment in the first six months.
+{pct(e['flagged_default_rate'], 0)} of them went on to default, against
+{pct(e['clean_default_rate'])} of loans with no late payments. They account for
+{pct(e['flagged_capture'], 0)} of later defaults.
 """
 
 
 def closing_section(r):
-    p, ltv = r.portfolio, r.heat_ltv
+    p, pr = r.portfolio, r.pricing
+    pti = r.heat_pti.loc["Prime"]
+    ltv = r.tables["return_by_ltv"].set_index("ltv_band")["annual_return"]
+    profit = r.tables["pricing_test"]["profit"].sum()
     references = "\n".join(f"{i}. {text}" for i, text in enumerate(REFERENCES, 1))
     return f"""## 11. Power BI dashboard
 
@@ -747,20 +809,25 @@ vehicle class filters:
 
 1. **Price on risk within tiers.** Flag applications whose APR is below the
    break-even APR, starting with new-car loans to prime and super prime borrowers,
-   and either reprice them or require more money down. Document the reason, because
-   this would reach older borrowers most (section 9).
-2. **Cap loan-to-value for weaker credit.** Subprime loans at 110%+ LTV
-   defaulted at {pct(ltv.loc['Subprime', '110%+'])}, and high LTV also raises
-   the loss on each default.
+   and either reprice them or require more money down. For the 2024 loans this was
+   worth at most {money(pr['shortfall'])} over 24 months
+   ({pct(pr['shortfall'] / profit, 0)} of their profit), if every borrower accepted.
+   Document the reason, because it would reach older borrowers most (section 9).
+2. **Charge for loan-to-value.** Raise the APR as LTV rises, or require more money
+   down above 120%, where loans returned {signed_pct(ltv['120%+'])} a year. A lower cap
+   would turn away good business: at 110-120% they still returned
+   {signed_pct(ltv['110-120%'])}.
 3. **Watch payment size.** Treat PTI of 16% or more as a manual review trigger,
-   even for prime borrowers.
+   even for prime borrowers. Their default rate is {pct(pti['16%+'])}, against
+   {pct(pti['under 8%'])} when the payment is under 8% of income.
 4. **Act on early delinquency.** Call borrowers at the first late payment in
    months 1-6, before loans reach 60 days.
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
    to absorb the {money(p['stress_el'] - p['stress_base_el'])}
    ({pct(p['stress_increase'], 0)}) that the stress case adds.
-6. **Monitor the model.** Track the population stability index and calibration
-   for each new vintage and refit yearly.
+6. **Monitor the model.** It was on target for 2024, but markets change. Check
+   calibration and the population stability index on each new vintage, and refit when
+   either one drifts.
 
 ## 13. Limitations and next steps
 
@@ -781,8 +848,6 @@ vehicle class filters:
 - Next steps: test the pipeline on the loan-level files lenders publish through the
   SEC [5], try gradient boosting, and add a survival model for the timing of
   default.
-
-<!-- pagebreak -->
 
 ## References
 

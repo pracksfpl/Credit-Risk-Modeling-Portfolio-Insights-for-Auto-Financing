@@ -7,8 +7,9 @@ import pytest
 from src import config, finance
 from src.evaluate import decile_table, population_stability
 from src.portfolio import (break_even_apr, cutoff_curve, loss_given_default,
-                           loss_on_default, realized_economics)
+                           loss_on_default, realized_economics, return_summary)
 from src.features import TARGET
+from src.utils import bootstrap_interval, margin_of_error
 
 
 @pytest.fixture
@@ -93,10 +94,27 @@ def test_break_even_apr_covers_every_cost():
     assert risky > riskless
 
 
+def test_returns_weight_loans_by_balance():
+    loans = pd.DataFrame({
+        "profit": [300.0, -150.0], "avg_balance_years": [10_000.0, 5_000.0],
+        "lender_apr": [0.08, 0.06], "break_even_apr": [0.06, 0.07],
+        "margin": [0.02, -0.01], "underpriced": [False, True], TARGET: [0, 1]})
+    result = return_summary(loans)
+    assert result["annual_return"] == pytest.approx(150 / 15_000)
+    assert result["expected_return"] == pytest.approx((200 - 50) / 15_000)
+
+
+def test_intervals_match_the_textbook_formula():
+    values = pd.DataFrame({"x": np.random.default_rng(0).normal(5, 1, 400)})
+    low, high = bootstrap_interval(values, lambda sample: sample["x"].mean())
+    assert low < values["x"].mean() < high
+    assert high - low == pytest.approx(2 * 1.96 / np.sqrt(400), rel=0.15)
+    assert margin_of_error(0.5, 100) == pytest.approx(0.098)
+
+
 def test_approving_everyone_keeps_all_the_profit():
     loans = pd.DataFrame({"pd": [0.01, 0.2, 0.6], TARGET: [0, 0, 1],
-                          "profit": [100.0, 300.0, -500.0], "net_loss": [0, 0, 900.0],
-                          "avg_balance_years": [1.0, 1.0, 1.0]})
+                          "profit": [100.0, 300.0, -500.0]})
     curve = cutoff_curve(loans, [0.005, 0.3, 1.0]).set_index("cutoff")
     assert 0.005 not in curve.index               # nobody approved, no row
     assert curve.loc[0.3, "profit"] == 400 and curve.loc[1.0, "profit"] == -100

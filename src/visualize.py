@@ -12,7 +12,8 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator, PercentFormatter
 from sklearn.metrics import precision_recall_curve, roc_curve
 
 from src import config, finance
-from src.results import MIN_LOANS, heatmap
+from src.features import TARGET
+from src.results import MIN_LOANS, heatmap, pct, signed_pct
 from src.utils import load_metrics, load_processed, load_table
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
@@ -86,7 +87,7 @@ def label_bars(ax, bars, values, fmt="{:.1%}", horizontal=False):
 # ---------------------------------------------------------------------------
 def default_by_tier():
     table = load_table("segment_credit_tier")
-    fig, ax = plt.subplots(figsize=(8, 4))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     labels = [f"{t}\nn={n:,}" for t, n in zip(table["credit_tier"], table["loans"])]
     bars = ax.bar(labels, table["default_rate"], color=BLUE, width=0.62)
     label_bars(ax, bars, table["default_rate"])
@@ -168,7 +169,7 @@ def negative_equity():
 
 def vintage_curves():
     table = load_table("vintage_curves")
-    fig, ax = plt.subplots(figsize=(8, 4))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     for (vintage, group), color in zip(table.groupby("vintage"), [BLUE, ORANGE, AQUA]):
         ax.plot(group["month_on_book"], group["cum_default_rate"], color=color,
                 linewidth=2, label=f"{vintage} originations")
@@ -186,7 +187,7 @@ def vintage_curves():
 # ---------------------------------------------------------------------------
 def roc_and_precision_recall():
     predictions = load_processed("test_predictions")
-    y = predictions["default"]
+    y = predictions[TARGET]
     metrics = load_metrics()["test"]["models"]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.3))
     for name, color in MODEL_COLORS.items():
@@ -217,8 +218,8 @@ def calibration():
     top = 0
     for name in ["Logistic Regression", "Random Forest"]:
         bins = pd.qcut(predictions[name], 10, labels=False, duplicates="drop")
-        grouped = predictions.groupby(bins)[[name, "default"]].mean()
-        ax.plot(grouped[name], grouped["default"], marker="o", markersize=6,
+        grouped = predictions.groupby(bins)[[name, TARGET]].mean()
+        ax.plot(grouped[name], grouped[TARGET], marker="o", markersize=6,
                 linewidth=2, color=MODEL_COLORS[name], label=name)
         top = max(top, grouped.to_numpy().max())
     top *= 1.1
@@ -239,10 +240,13 @@ def feature_importance():
         table = load_table(f"importance_{key}").head(10).iloc[::-1]
         ax.barh(table["label"], table["importance"], color=MODEL_COLORS[names[key]],
                 height=0.62)
+        ax.hlines(table["label"], table["lowest"], table["highest"], color=INK,
+                  linewidth=1)
         ax.set_title(names[key])
-        ax.set_xlabel("Drop in test AUC when shuffled")
+        ax.set_xlabel("Drop in AUC when shuffled")
         ax.grid(axis="y", visible=False)
-    save(fig, "feature_importance")
+    save(fig, "feature_importance",
+         "Bar = average over six groups of unseen loans; line = lowest to highest")
 
 
 def decile_chart():
@@ -271,7 +275,7 @@ def decile_chart():
 def loss_concentration():
     table = load_table("segment_credit_tier")
     x = np.arange(len(table))
-    fig, ax = plt.subplots(figsize=(8, 4))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     first = ax.bar(x - 0.2, table["share_of_originations"], 0.38, color=BLUE,
                    label="Share of dollars lent")
     second = ax.bar(x + 0.2, table["share_of_expected_loss"], 0.38, color=ORANGE,
@@ -319,6 +323,55 @@ def return_by_tier_and_band():
          f"Blank cells have fewer than {MIN_LOANS} loans")
 
 
+def return_by_margin():
+    """Did loans earn what their APR minus break-even APR promised?"""
+    table = load_table("return_by_margin")
+    x = np.arange(len(table))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
+    ax.axhline(0, color=AXIS, linewidth=1)
+    ax.vlines(x, table["return_low"], table["return_high"], color=BLUE, linewidth=2)
+    ax.scatter(x, table["annual_return"], s=70, color=BLUE, zorder=3,
+               label="Realized (line = 95% interval)")
+    ax.scatter(x, table["expected_return"], s=420, color=ORANGE, marker="_",
+               linewidth=2.5, zorder=4, label="Expected by the model")
+    for i, value in zip(x, table["annual_return"]):
+        ax.annotate(signed_pct(value), (i, value), xytext=(14, 0),
+                    textcoords="offset points", va="center", fontsize=9,
+                    bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+    ax.set_xticks(x, [f"{band}\nn={loans:,}" for band, loans
+                      in zip(table["margin_band"], table["loans"])])
+    ax.set_xlabel("APR minus break-even APR (percentage points)")
+    ax.set_title("Annual return on 2024 loans by pricing margin")
+    ax.grid(axis="x", visible=False)
+    ax.margins(x=0.09)
+    ax.legend(loc="upper left")
+    percent_axis(ax.yaxis)
+    save(fig, "return_by_margin")
+
+
+def ltv_pricing():
+    """The APR stays flat as loan-to-value rises, but the break-even APR does not."""
+    table = load_table("return_by_tier_ltv")
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.9), sharey=True)
+    for ax, tier in zip(axes, ["Prime", "Subprime"]):
+        rows = table[table["credit_tier"] == tier]
+        for column, label, color, offset in [
+                ("avg_apr", "APR charged", BLUE, 9),
+                ("avg_break_even_apr", "Break-even APR", ORANGE, -15)]:
+            ax.plot(rows["ltv_band"], rows[column], color=color, linewidth=2,
+                    marker="o", markersize=6, label=label)
+            for band, value in zip(rows["ltv_band"], rows[column]):
+                ax.annotate(pct(value), (band, value), xytext=(0, offset),
+                            textcoords="offset points", ha="center", fontsize=9)
+        ax.set_title(f"{tier} loans")
+        ax.set_xlabel("Loan-to-value")
+        ax.set_ylim(0, 0.21)
+        ax.margins(x=0.1)
+    axes[0].legend(loc="upper left")
+    percent_axis(axes[0].yaxis)
+    save(fig, "ltv_pricing")
+
+
 def cutoff_tradeoff():
     curve = load_table("cutoff_test")
     chosen = load_metrics()["cutoff"]["best_cutoff"]
@@ -342,7 +395,7 @@ def cutoff_tradeoff():
 def stress_chart():
     table = load_table("stress_test")
     x = np.arange(len(table))
-    fig, ax = plt.subplots(figsize=(8, 4))
+    fig, ax = plt.subplots(figsize=(8, 3.4))
     first = ax.bar(x - 0.2, table["base_el_rate"], 0.38, color=BLUE, label="Base case")
     second = ax.bar(x + 0.2, table["stressed_el_rate"], 0.38, color=ORANGE,
                     label="Stress case")
@@ -359,7 +412,8 @@ def stress_chart():
 CHARTS = [default_by_tier, risk_heatmaps, segment_defaults, negative_equity,
           vintage_curves, roc_and_precision_recall, calibration,
           feature_importance, decile_chart, loss_concentration,
-          return_by_tier_and_band, cutoff_tradeoff, stress_chart]
+          return_by_tier_and_band, return_by_margin, ltv_pricing,
+          cutoff_tradeoff, stress_chart]
 
 
 def main():

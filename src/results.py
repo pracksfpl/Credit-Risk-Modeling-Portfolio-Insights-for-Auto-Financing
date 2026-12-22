@@ -17,8 +17,9 @@ TABLES = [
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
     "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "lgd_by_class",
-    "linearity_check", "backtest_by_tier", "pricing_test", "pricing_by_condition",
-    "pricing_by_tier_condition", "funding_sensitivity", "example_pair",
+    "linearity_check", "backtest_by_tier", "pricing_test", "return_by_margin",
+    "pricing_by_condition", "pricing_by_tier_condition", "underpriced_by_condition",
+    "return_by_ltv", "return_by_tier_ltv", "funding_sensitivity", "example_pair",
     "stress_test", "tier_by_risk_band", "cutoff_test", "vintage_curves",
     "benchmarks", "fair_lending_age",
 ]
@@ -31,6 +32,12 @@ def pct(value, digits=1):
 
 def signed_pct(value, digits=1):
     return f"{value * 100:+.{digits}f}%"
+
+
+def return_with_interval(row):
+    """'+1.2% (+0.9% to +1.5%)' for one row of a return table."""
+    return (f"{signed_pct(row.annual_return)} "
+            f"({signed_pct(row.return_low)} to {signed_pct(row.return_high)})")
 
 
 def money(value):
@@ -128,6 +135,13 @@ def underpriced_grid(results):
     enough = (cells["loans"] >= MIN_LOANS).all(axis=1)
     order = [t for t in config.CREDIT_TIERS if enough.get(t, False)]
     return cells["underpriced_share"].loc[order]
+
+
+def expected_inside_interval(results):
+    """In how many margin groups the realized interval covers the expected return."""
+    table = results.tables["return_by_margin"]
+    inside = table["expected_return"].between(table["return_low"], table["return_high"])
+    return int(inside.sum()), len(table)
 
 
 def leading_vintage(results):

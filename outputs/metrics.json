@@ -60,6 +60,7 @@
         0.030336987375281378
       ]
     },
+    "calibration_margin": 0.007179788167137414,
     "psi": 0.006265303652887912,
     "top_decile_capture": 0.3870967741935484,
     "top_two_decile_capture": 0.5709677419354838,
@@ -90,6 +91,11 @@
       "mean_predicted": 0.06436253384412972,
       "actual_rate": 0.06387764282501125
     },
+    "auc_gain": [
+      0.013745130442860343,
+      0.039116314821259726
+    ],
+    "flagged_loans": 106,
     "flagged_share": 0.02384165542060279,
     "flagged_default_rate": 0.4528301886792453,
     "clean_default_rate": 0.054377880184331796,
@@ -115,6 +121,11 @@
     "subprime_share_of_expected_loss": 0.32765746795224193,
     "test_predicted_loss": 3708862.9005866535,
     "test_actual_loss": 3432916.43,
+    "test_actual_loss_interval": [
+      2986128.0377499997,
+      3854464.798
+    ],
+    "vintage_p_value": 0.3345649476246374,
     "stress_base_el": 12074117.229833402,
     "stress_el": 17844588.48662438,
     "stress_increase": 0.4779207578449689
@@ -137,7 +148,17 @@
     "balance_factor": 0.9082231439678856,
     "underpriced_share": 0.11585623678646935,
     "underpriced_return": -0.006742075063434882,
+    "underpriced_return_interval": [
+      -0.013006364172994967,
+      -0.0013573476193458952
+    ],
     "priced_return": 0.031075362972241775,
+    "shortfall": 252864.98604211674,
+    "new_share_of_underpriced": 0.8412408759124088,
+    "new_share_of_shortfall": 0.891515878879241,
+    "high_ltv_loans": 766,
+    "high_ltv_return": 0.0018560319482130903,
+    "other_ltv_return": 0.021997625328742946,
     "promo_loans": 399
   },
   "fair_lending": {

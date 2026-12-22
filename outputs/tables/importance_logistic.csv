@@ -1,20 +1,20 @@
-feature,label,importance,std
-credit_score,Credit score,0.081759,0.00667588
-dti_ratio,Debt-to-income,0.0111233,0.00343306
-pti_ratio,Payment-to-income,0.00529572,0.0013705
-employment_type,Employment type,0.00352742,0.00211635
-ltv,Loan-to-value,0.00323632,0.00346771
-revolving_utilization,Card utilization,0.002425,0.00152994
-num_delinquencies_2y,"Delinquencies, last 2 years",0.00193539,0.00144624
-term_months,Loan term,0.00186124,0.000810231
-channel,Dealer vs. direct,0.00162755,0.00222777
-employment_length_years,Years at job,0.00101202,0.000543911
-log_income,Annual income (log),0.000694497,0.000414845
-recent_inquiries,Recent credit inquiries,0.000530336,0.000490814
-home_ownership,Home ownership,0.000527125,0.000313641
-vehicle_age_years,Vehicle age,8.05235e-05,6.78436e-05
-vehicle_class,Vehicle class,6.25699e-05,0.000777884
-depreciation_rate,Depreciation rate,-1.00229e-05,1.27874e-05
-condition,New vs. used,-0.000121442,0.000107916
-num_open_accounts,Open accounts,-0.000253053,0.000128904
-months_underwater,Months underwater,-0.000453219,0.000805918
+feature,label,importance,lowest,highest
+credit_score,Credit score,0.076362,0.0611255,0.0883841
+dti_ratio,Debt-to-income,0.0115295,0.00758471,0.0158479
+ltv,Loan-to-value,0.00935146,0.00339901,0.020306
+employment_type,Employment type,0.00379515,0.00246903,0.00551052
+pti_ratio,Payment-to-income,0.00358606,-0.000288849,0.00733617
+revolving_utilization,Card utilization,0.00286067,0.00127556,0.0049485
+channel,Dealer vs. direct,0.00234439,-0.00181669,0.0052575
+num_delinquencies_2y,"Delinquencies, last 2 years",0.00207041,0.00103598,0.00262502
+term_months,Loan term,0.00137848,-0.000548589,0.00267055
+log_income,Annual income (log),0.000461353,-0.000214957,0.00137259
+recent_inquiries,Recent credit inquiries,0.000386986,-0.000227646,0.00127258
+vehicle_class,Vehicle class,-1.06492e-05,-0.000768771,0.000444843
+months_underwater,Months underwater,-2.72138e-05,-0.00261308,0.00177191
+vehicle_age_years,Vehicle age,-6.45274e-05,-0.000409016,0.000115895
+depreciation_rate,Depreciation rate,-9.74668e-05,-0.000307509,5.2993e-05
+condition,New vs. used,-0.000206666,-0.00098149,0.000273921
+home_ownership,Home ownership,-0.000244544,-0.0014853,0.000626332
+employment_length_years,Years at job,-0.000353727,-0.00305643,0.00116246
+num_open_accounts,Open accounts,-0.000512958,-0.00190476,-6.71742e-05

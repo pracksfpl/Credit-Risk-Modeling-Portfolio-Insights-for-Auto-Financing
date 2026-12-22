@@ -10,7 +10,8 @@ import pandas as pd
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData, XyChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.chart import (XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION,
+                             XL_TICK_LABEL_POSITION)
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
@@ -18,11 +19,10 @@ from pptx.util import Inches, Pt
 from sklearn.metrics import roc_curve
 
 from src import config
-from src.features import NUMERIC_FEATURES
+from src.features import NUMERIC_FEATURES, TARGET
 from src.office import make_reproducible
 from src.results import (MIN_LOANS, benchmark_rows, count, gap_is_meaningful,
-                         join_words, load_results, money, pct, signed_pct,
-                         underpriced_grid)
+                         join_words, load_results, money, pct, signed_pct)
 from src.utils import load_processed
 
 OUTPUT_NAME = "auto_loan_credit_risk.pptx"
@@ -187,13 +187,17 @@ def add_bar_chart(slide, box, categories, series, colors=(BLUE, ORANGE),
         plot.data_labels.font.size = Pt(12)
         chart.value_axis.visible = False
         chart.value_axis.has_major_gridlines = False
+    if min(min(values) for values in series.values()) >= 0:
+        chart.value_axis.minimum_scale = 0      # bars must start at zero
+    # Keep category names below the bars even when some bars point down.
+    chart.category_axis.tick_label_position = XL_TICK_LABEL_POSITION.LOW
     return chart
 
 
 def add_roc_chart(slide, box, predictions, names, results):
     data = XyChartData()
     for name in names:
-        false_pos, true_pos, _ = roc_curve(predictions["default"], predictions[name])
+        false_pos, true_pos, _ = roc_curve(predictions[TARGET], predictions[name])
         step = max(len(false_pos) // 90, 1)
         points = list(zip(false_pos[::step], true_pos[::step])) + [(1.0, 1.0)]
         series = data.add_series(
@@ -262,7 +266,7 @@ def summary_slide(deck, r):
              f"({pct(config.COST_OF_FUNDS)} funding cost)", color=ORANGE)
     add_text(slide, (0.6, 5.6, 12.1, 1.0), [
         "Recommendation: check every APR against the model's break-even APR, "
-        "starting with new cars; cap loan-to-value for weak credit; and act on the "
+        "starting with new cars; charge more as loan-to-value rises; and act on the "
         "first late payment."],
         size=18)
 
@@ -355,8 +359,8 @@ def within_tier_slide(deck, r):
     add_text(slide, (0.6, 5.9, 12.1, 0.9), [
         f"Prime borrowers: {pct(pti.loc['Prime', 'under 8%'])} default with a "
         f"payment under 8% of income, {pct(pti.loc['Prime', '16%+'])} at 16% or "
-        f"more. Subprime at 110%+ loan-to-value: "
-        f"{pct(ltv.loc['Subprime', '110%+'], 0)}."], size=18)
+        f"more. Subprime at 120%+ loan-to-value: "
+        f"{pct(ltv.loc['Subprime', '120%+'], 0)}."], size=18)
     add_footnote(slide, f"\u2013 = fewer than {MIN_LOANS} loans.")
 
 
@@ -379,26 +383,24 @@ def model_slide(deck, r):
         rows.append([short[name], f"{m['auc']:.3f}", f"{m['ks']:.3f}",
                      f"{m['brier']:.4f}"])
     add_table(slide, (7.4, 1.95, 5.3, 1.9), rows, [2.4, 1, 1, 1], size=14)
-    bias = r.champion["mean_predicted"] - r.champion["actual_rate"]
     add_bullets(slide, (7.4, 4.2, 5.3, 2.6), [
         "Tested on 2024 loans the models never saw",
         "Chosen by cross-validation log loss, not by test results",
         f"Predicts {pct(r.champion['mean_predicted'])} default on average vs "
-        f"{pct(r.champion['actual_rate'])} actual "
-        f"({'over' if bias > 0 else 'under'} by {abs(bias) * 100:.1f} points)",
+        f"{pct(r.champion['actual_rate'])} actual, within the margin of error",
     ], size=16)
 
 
 def driver_slide(deck, r):
-    leaders = join_words(label.lower() for label in r.importance["label"].head(3))
+    first, *others = r.importance["label"].head(3)
     slide = new_slide(
-        deck, f"{leaders[0].upper()}{leaders[1:]} matter most",
-        "Permutation importance: how much AUC we lose if we scramble a feature. "
-        "Vehicle depreciation shows up in how much is lost on a default, not in "
-        "how often borrowers default.")
+        deck, f"{first} matters most, then {join_words(others).lower()}",
+        "Permutation importance: how much AUC we lose if we scramble a feature, "
+        "measured on loans the model had not seen. Vehicle depreciation shows up in "
+        "how much is lost on a default, not in how often borrowers default.")
     top = r.importance.head(8).iloc[::-1]
     add_text(slide, (0.6, 1.7, 7.0, 0.45),
-             ["Drop in test AUC when a feature is shuffled"], size=18, bold=True)
+             ["Drop in AUC when a feature is shuffled"], size=18, bold=True)
     add_bar_chart(slide, (0.5, 2.2, 7.4, 4.7), list(top["label"]),
                   {"Importance": top["importance"]}, horizontal=True,
                   number_format="0.00", label_format="0.000")
@@ -449,7 +451,6 @@ def loss_slide(deck, r):
                   {"Share of dollars lent": tiers["share_of_originations"],
                    "Share of expected loss": tiers["share_of_expected_loss"]},
                   label_format="0%")
-    error = p["test_predicted_loss"] / p["test_actual_loss"] - 1
     add_panel(slide, (9.7, 1.95, 3.0, 4.6))
     add_text(slide, (9.9, 2.15, 2.6, 4.3), [
         (money(p["expected_loss"]),
@@ -457,8 +458,7 @@ def loss_slide(deck, r):
         (f"expected loss, {pct(p['el_rate'], 2)} of dollars lent",
          {"size": 15, "space_after": 18}),
         (f"Back-test on 2024: predicted {money(p['test_predicted_loss'])}, "
-         f"actual {money(p['test_actual_loss'])} "
-         f"({pct(abs(error), 0)} {'high' if error > 0 else 'low'}).",
+         f"actual {money(p['test_actual_loss'])}, within the margin of error.",
          {"size": 15, "space_after": 18}),
         (f"Average loss given default: {pct(p['avg_lgd'], 0)}.", {"size": 15}),
     ])
@@ -497,33 +497,33 @@ def example_slide(deck, r):
 
 
 def pricing_slide(deck, r):
+    pr = r.pricing
+    low, high = pr["underpriced_return_interval"]
     slide = new_slide(
-        deck, "Loans priced below their break-even APR lose money",
+        deck, "Loans priced below break-even lose money, as the model expected",
         "Break-even APR = funding + servicing + (expected loss + origination "
-        "cost) / expected balance. Validated on 2024 loans. The two groups default "
-        "at about the same rate; the difference is the price.")
-    rows = [["2024 loans", "Loans", "Avg APR", "Default rate", "Annual return",
-             "24-mo profit"]]
-    for row in r.tables["pricing_test"].itertuples():
-        rows.append([row.group, count(row.loans), pct(row.avg_apr),
-                     pct(row.default_rate), signed_pct(row.annual_return),
-                     money(row.profit)])
-    add_table(slide, (0.6, 1.85, 12.1, 1.5), rows, [2.8, 1, 1, 1.2, 1.3, 1.3],
-              size=16)
-    grid = underpriced_grid(r)
-    add_text(slide, (0.6, 3.65, 7.2, 0.45),
-             ["Share of loans priced below break-even"], size=18, bold=True)
-    add_bar_chart(slide, (0.5, 4.1, 7.3, 2.8), list(grid.index),
-                  {"New cars": grid["New"], "Used cars": grid["Used"]},
-                  label_format="0%")
-    cars = r.tables["pricing_by_condition"].set_index("condition")
-    add_bullets(slide, (8.2, 3.9, 4.5, 2.9), [
-        f"{pct(cars.loc['New', 'share_of_underpriced'], 0)} of underpriced loans "
-        "are new-car loans",
-        f"New cars returned {signed_pct(cars.loc['New', 'annual_return'])} a year, "
-        f"used cars {signed_pct(cars.loc['Used', 'annual_return'])}",
-        "Fix: reprice or ask for more money down",
-    ], size=17)
+        "cost) / expected balance. Each pair of bars is a group of 2024 loans, "
+        "sorted by how far the APR is above or below break-even. Realized returns "
+        "follow the expected ones, so the break-even rate can be trusted.")
+    table = r.tables["return_by_margin"]
+    add_text(slide, (0.6, 1.7, 8.4, 0.45),
+             ["Annual return by APR minus break-even APR (points)"], size=18, bold=True)
+    add_bar_chart(slide, (0.5, 2.15, 8.6, 4.6), list(table["margin_band"]),
+                  {"Expected by the model": table["expected_return"],
+                   "Realized": table["annual_return"]},
+                  colors=(ORANGE, BLUE), label_format="+0.0%;-0.0%")
+    add_panel(slide, (9.4, 1.8, 3.3, 4.9))
+    big = {"size": 32, "bold": True, "space_after": 0}
+    add_text(slide, (9.6, 1.95, 2.9, 4.6), [
+        (pct(pr["underpriced_share"], 0), {**big, "color": BLUE}),
+        ("of 2024 loans are priced below break-even", {"size": 15, "space_after": 14}),
+        (signed_pct(pr["underpriced_return"]), {**big, "color": ORANGE}),
+        (f"annual return on them (95% interval {signed_pct(low)} to "
+         f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for the rest",
+         {"size": 15, "space_after": 14}),
+        (pct(pr["new_share_of_underpriced"], 0), {**big, "color": BLUE}),
+        ("of them are for new cars", {"size": 15}),
+    ])
     funding = r.tables["funding_sensitivity"].iloc[2]
     add_footnote(slide, f"Assumes a {pct(config.COST_OF_FUNDS)} funding cost; at "
                         f"{pct(funding['cost_of_funds'])}, "
@@ -531,8 +531,29 @@ def pricing_slide(deck, r):
                         "break-even. 0% promotions count at the subsidized rate.")
 
 
+def ltv_slide(deck, r):
+    pr, table = r.pricing, r.tables["return_by_tier_ltv"]
+    slide = new_slide(
+        deck, "The APR ignores loan-to-value, but the risk does not",
+        "A bigger loan against the same car defaults more often and loses more when "
+        "it does. The simulated lender does not price for that. I built it this way; "
+        "the point is that the method finds the gap.")
+    for left, tier in [(0.5, "Prime"), (6.9, "Subprime")]:
+        rows = table[table["credit_tier"] == tier]
+        add_text(slide, (left + 0.1, 1.7, 5.8, 0.45), [f"{tier} loans"], size=18,
+                 bold=True)
+        add_bar_chart(slide, (left, 2.15, 5.9, 3.55), list(rows["ltv_band"]),
+                      {"APR charged": rows["avg_apr"],
+                       "Break-even APR": rows["avg_break_even_apr"]})
+    add_text(slide, (0.6, 5.8, 12.1, 0.95), [
+        f"Loans above 120% loan-to-value returned {signed_pct(pr['high_ltv_return'])} "
+        f"a year, against {signed_pct(pr['other_ltv_return'])} for all others. Raise "
+        "the APR with loan-to-value, or require more money down."], size=18)
+    add_footnote(slide, "Average rates by loan-to-value band, all three vintages.")
+
+
 def stress_slide(deck, r):
-    p, cut = r.portfolio, r.cutoff
+    p = r.portfolio
     slide = new_slide(
         deck, f"A recession scenario raises expected loss "
               f"{pct(p['stress_increase'], 0)}",
@@ -548,8 +569,8 @@ def stress_slide(deck, r):
          f"prices -{pct(config.STRESS_PRICE_SHOCK, 0)}", {"size": 15}),
         (f"{money(p['stress_base_el'])} \u2192 {money(p['stress_el'])}",
          {"size": 24, "bold": True, "color": ORANGE}),
-        (f"A hard decline cutoff is not the answer: the profit-maximizing rule "
-         f"still approves {pct(cut['test_approval_rate'])} of loans.",
+        (f"Reserves cover the expected {money(p['stress_base_el'])}. The extra "
+         f"{money(p['stress_el'] - p['stress_base_el'])} has to come from capital.",
          {"size": 15}),
     ])
     add_footnote(slide, "Expected loss as a share of dollars lent, by credit tier.")
@@ -602,19 +623,17 @@ def dashboard_slide(deck, r):
 
 
 def recommendation_slide(deck, r):
-    ltv = r.heat_ltv
+    pr = r.pricing
     slide = new_slide(
         deck, "Recommendations",
         "Tie each recommendation back to the slide that supports it.")
-    cars = r.tables["pricing_by_condition"].set_index("condition")
     rows = [["Action", "Why"],
             ["Check each APR against break-even, new cars first",
-             f"Underpriced loans returned "
-             f"{signed_pct(r.pricing['underpriced_return'])} a year; "
-             f"{pct(cars.loc['New', 'share_of_underpriced'], 0)} were new cars"],
-            ["Limit loan-to-value for subprime borrowers",
-             f"Subprime at 110%+ LTV defaulted at "
-             f"{pct(ltv.loc['Subprime', '110%+'], 0)}"],
+             f"Underpriced loans: {signed_pct(pr['underpriced_return'])} a year, "
+             f"{pct(pr['new_share_of_underpriced'], 0)} for new cars"],
+            ["Raise the APR with loan-to-value",
+             f"Loans above 120%: {signed_pct(pr['high_ltv_return'])} a year, "
+             f"others {signed_pct(pr['other_ltv_return'])}"],
             ["Manually review payments of 16%+ of income",
              f"Prime defaults: {pct(r.heat_pti.loc['Prime', '16%+'])}, against "
              f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
@@ -623,11 +642,13 @@ def recommendation_slide(deck, r):
             ["Hold capital for a downturn",
              f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
              "expected loss"],
-            ["Recalibrate the model every year",
-             f"2024 predictions ran "
-             f"{pct(r.champion['mean_predicted'])} vs "
-             f"{pct(r.champion['actual_rate'])} actual"]]
+            ["Re-check the model on every new vintage",
+             f"On target in 2024 ({pct(r.champion['mean_predicted'])} predicted, "
+             f"{pct(r.champion['actual_rate'])} actual)"]]
     add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [1, 1], size=17)
+    add_footnote(slide, "Declining more loans is not on the list: the most profitable "
+                        f"cutoff still approved {pct(r.cutoff['test_approval_rate'])} "
+                        "of 2024 loans.")
 
 
 def limits_slide(deck, r):
@@ -697,7 +718,7 @@ def build_deck(results):
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
     for make in [title_slide, summary_slide, approach_slide, tier_slide,
                  within_tier_slide, model_slide, driver_slide, decile_slide,
-                 loss_slide, example_slide, pricing_slide, stress_slide,
+                 loss_slide, example_slide, pricing_slide, ltv_slide, stress_slide,
                  early_slide, dashboard_slide, recommendation_slide, limits_slide,
                  benchmark_slide, fairness_slide]:
         make(deck, results)

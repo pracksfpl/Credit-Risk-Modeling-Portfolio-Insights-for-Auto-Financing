@@ -4,6 +4,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
+from sklearn.base import clone
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (average_precision_score, brier_score_loss,
@@ -12,8 +13,9 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 
 from src import config
 from src.features import CATEGORICAL_FEATURES, EARLY_FEATURES, NUMERIC_FEATURES, TARGET
-from src.train import MODEL_NAMES, make_pipeline, split_by_vintage
-from src.utils import load_metrics, load_processed, save_metrics, save_table
+from src.train import MODEL_NAMES, make_folds, make_pipeline, split_by_vintage
+from src.utils import (bootstrap_interval, load_metrics, load_processed,
+                       margin_of_error, save_metrics, save_table)
 
 FEATURE_LABELS = {
     "credit_score": "Credit score",
@@ -63,23 +65,12 @@ def score_metrics(y, p):
     }
 
 
-def bootstrap_auc(y, predictions, n_boot=1000, seed=config.RANDOM_SEED):
-    """95% intervals for each AUC and for each gap versus the first model."""
-    rng = np.random.default_rng(seed)
-    y = np.asarray(y)
-    names = list(predictions)
-    samples = {n: [] for n in names}
-    for _ in range(n_boot):
-        idx = rng.integers(0, len(y), len(y))
-        if y[idx].min() == y[idx].max():
-            continue
-        for name in names:
-            samples[name].append(roc_auc_score(y[idx], predictions[name][idx]))
-    samples = {n: np.array(v) for n, v in samples.items()}
-    intervals = {n: np.percentile(v, [2.5, 97.5]) for n, v in samples.items()}
-    gaps = {n: np.percentile(samples[names[0]] - samples[n], [2.5, 97.5])
-            for n in names[1:]}
-    return intervals, gaps
+def auc_interval(loans, model, minus=None):
+    """95% interval for a model's AUC, or for its lead over another model."""
+    def statistic(sample):
+        auc = roc_auc_score(sample[TARGET], sample[model])
+        return auc - roc_auc_score(sample[TARGET], sample[minus]) if minus else auc
+    return bootstrap_interval(loans, statistic)
 
 
 def score_only_benchmark(train, test):
@@ -160,16 +151,28 @@ def vif_table(train):
     }).sort_values("vif", ascending=False)
 
 
-def importance_table(model, test, columns):
-    """Drop in test AUC when each feature is shuffled."""
-    result = permutation_importance(
-        model, test[columns], test[TARGET], scoring="roc_auc",
-        n_repeats=15, random_state=config.RANDOM_SEED, n_jobs=-1)
+def importance_table(model, train, test, columns):
+    """Drop in AUC when a feature is shuffled, on loans the model has not seen.
+
+    Averages six groups of unseen loans: each cross-validation fold, scored by
+    a copy of the model fitted on the other four, and the 2024 vintage. One
+    group alone has too few defaults to rank the smaller effects.
+    """
+    groups = [(clone(model).fit(train[columns].iloc[fit], train[TARGET].iloc[fit]),
+               train.iloc[held_out])
+              for fit, held_out in make_folds().split(train, train[TARGET])]
+    groups.append((model, test))
+    drops = np.array([
+        permutation_importance(
+            fitted, loans[columns], loans[TARGET], scoring="roc_auc", n_repeats=5,
+            random_state=config.RANDOM_SEED, n_jobs=-1).importances_mean
+        for fitted, loans in groups])
     return pd.DataFrame({
         "feature": columns,
         "label": [FEATURE_LABELS[c] for c in columns],
-        "importance": result.importances_mean,
-        "std": result.importances_std,
+        "importance": drops.mean(axis=0),
+        "lowest": drops.min(axis=0),
+        "highest": drops.max(axis=0),
     }).sort_values("importance", ascending=False)
 
 
@@ -182,18 +185,14 @@ def evaluate_origination(df, champion):
         "Credit score only": score_only_benchmark(train, test),
     }
     champion_name = MODEL_NAMES[champion]
-    ordered = {champion_name: predictions[champion_name], **predictions}
-    intervals, gaps = bootstrap_auc(y, ordered)
+    scored = pd.DataFrame({"loan_id": test["loan_id"], TARGET: y, **predictions})
+    scored.to_csv(config.PROCESSED_DIR / "test_predictions.csv", index=False)
 
-    rows = []
-    for name, p in predictions.items():
-        row = {"model": name, **score_metrics(y, p)}
-        row["auc_ci_low"], row["auc_ci_high"] = intervals[name]
-        rows.append(row)
-    pd.DataFrame({"loan_id": test["loan_id"],
-                  "default": y,
-                  **predictions}).to_csv(
-        config.PROCESSED_DIR / "test_predictions.csv", index=False)
+    models = {name: score_metrics(y, p) for name, p in predictions.items()}
+    for name, values in models.items():
+        values["auc_ci_low"], values["auc_ci_high"] = auc_interval(scored, name)
+    lead = {name: list(auc_interval(scored, champion_name, minus=name))
+            for name in predictions if name != champion_name}
 
     deciles = decile_table(y, predictions[champion_name])
     save_table(deciles, "deciles")
@@ -201,16 +200,16 @@ def evaluate_origination(df, champion):
     columns = NUMERIC_FEATURES + CATEGORICAL_FEATURES
     for key, name in MODEL_NAMES.items():
         model = joblib.load(config.MODEL_DIR / f"origination_{key}.joblib")
-        save_table(importance_table(model, test, columns), f"importance_{key}")
+        save_table(importance_table(model, train, test, columns), f"importance_{key}")
 
     save_table(odds_ratios(train), "odds_ratios")
     vifs = vif_table(train)
     save_table(vifs, "vif")
 
     return {
-        "models": {r["model"]: {k: v for k, v in r.items() if k != "model"}
-                   for r in rows},
-        "champion_vs": {name: list(ci) for name, ci in gaps.items()},
+        "models": models,
+        "champion_vs": lead,
+        "calibration_margin": margin_of_error(predictions[champion_name].mean(), len(y)),
         "psi": population_stability(train["pd"], test["pd"]),
         "top_decile_capture": deciles["cum_defaults_captured"].iloc[0],
         "top_two_decile_capture": deciles["cum_defaults_captured"].iloc[1],
@@ -222,14 +221,14 @@ def evaluate_origination(df, champion):
 
 def evaluate_early_warning(df, champion):
     """Compare with the origination score on the same still-open loans."""
-    _, test = split_by_vintage(df[df["open_after_early_window"] == 1])
+    train, test = split_by_vintage(df[df["open_after_early_window"] == 1])
     y = test[TARGET].to_numpy()
     before = score_metrics(y, test["pd"])
     after = score_metrics(y, test["pd_early"])
 
     model = joblib.load(config.MODEL_DIR / f"early_{champion}.joblib")
     columns = NUMERIC_FEATURES + EARLY_FEATURES + CATEGORICAL_FEATURES
-    save_table(importance_table(model, test, columns), "importance_early")
+    save_table(importance_table(model, train, test, columns), "importance_early")
 
     # Simple rule a collections team could use: any late payment in months 1-6.
     late = test["early_late_months"] > 0
@@ -238,6 +237,8 @@ def evaluate_early_warning(df, champion):
         "default_rate": y.mean(),
         "origination": before,
         "early": after,
+        "auc_gain": list(auc_interval(test, "pd_early", minus="pd")),
+        "flagged_loans": int(late.sum()),
         "flagged_share": late.mean(),
         "flagged_default_rate": test.loc[late, TARGET].mean(),
         "clean_default_rate": test.loc[~late, TARGET].mean(),
