@@ -205,9 +205,17 @@ def test_loans_priced_far_below_break_even_lose_money(r):
     assert pr["reprice_return_interval"] == pytest.approx(
         [far_below["return_low"], far_below["return_high"]], rel=1e-4)
     assert pr["underpriced_return_interval"][1] < 0
-    # "They are the ones to fix first."
-    assert pr["reprice_share"] < pr["underpriced_share"] / 2
-    assert pr["reprice_share_of_shortfall"] > 0.6
+    assert r.actions["reprice_profit"] == pytest.approx(far_below["profit"], rel=1e-4)
+    # "They are the ones to fix first": fewer loans, but most of the money lost.
+    assert far_below["loans"] < just_below["loans"]
+    assert far_below["profit"] < 2 * just_below["profit"] < 0
+
+
+def test_a_higher_rate_is_not_always_the_answer(r):
+    a = r.actions
+    assert a["payment_at_break_even"] > a["payment_now"]
+    assert a["pd_at_break_even"] > a["pd_now"]
+    assert 0 < a["over_limit"] < r.pricing["reprice_loans"] / 2
 
 
 def test_defaulting_loans_stop_paying_halfway(r):
@@ -282,17 +290,24 @@ def test_example_loans_look_alike_but_differ_in_risk(r):
     assert high["ltv"] > low["ltv"] + 0.05             # and so does the collateral
 
 
-def test_pricing_not_declining_is_the_lever(r):
-    cut = r.cutoff
-    assert cut["test_approval_rate"] > 0.95
-    gain = cut["test_profit"] - cut["test_profit_approve_all"]
-    assert abs(gain) < r.pricing["shortfall"] / 2
+def test_pricing_not_declining_is_the_lever(r, redraws):
+    cut, lost = r.cutoff, -r.actions["reprice_profit"]
+    assert 0 < cut["test_gain"] < lost / 5                  # "adds only"
+    assert cut["test_gain"] <= cut["best_gain_with_hindsight"] < lost
+    assert (-redraws["reprice_profit"] > redraws["best_cutoff_gain"]).mean() > 0.7
+    # "The high interest on the declined loans nearly covers their losses."
+    loans = load_processed("loan_portfolio")
+    declined = loans[(loans["vintage"] == config.TEST_VINTAGE)
+                     & (loans["pd"] > cut["best_cutoff"])]
+    assert len(declined) == cut["test_declined"]
+    assert abs(declined["profit"].sum()) < 0.1 * declined["net_loss"].sum()
 
 
 def test_late_payment_is_a_strong_warning(r):
     e = r.early
     assert e["flagged_default_rate"] > 3 * e["clean_default_rate"]
     assert e["auc_gain"][0] > 0
+    assert r.actions["late_payers"] == round(e["flagged_share"] * e["loans"])
 
 
 def test_the_time_to_act_is_the_first_missed_payment(r):
@@ -328,6 +343,9 @@ def test_first_draw_repeats_the_main_results(r):
             "auc": r.champion["auc"],
             "underpriced_return": r.pricing["underpriced_return"],
             "reprice_return": r.pricing["reprice_return"],
+            "reprice_profit": r.actions["reprice_profit"],
+            "over_limit_share": r.actions["over_limit"] / r.pricing["reprice_loans"],
+            "best_cutoff_gain": r.cutoff["best_gain_with_hindsight"],
             "high_ltv_return": r.pricing["high_ltv_return"],
             "late_payer_default_rate": r.early["flagged_default_rate"],
             "electric_lgd_gap": r.vehicles.loc["Electric", "lgd"]
@@ -342,7 +360,6 @@ def test_counting_redraws(r, redraws):
 
 def test_engineered_features_help_a_little(r, redraws):
     gain = r.redraws.loc["auc"] - r.redraws.loc["auc_dollar_amounts"]
-    assert abs(gain["here"]) < 0.005        # "here they make no real difference"
     assert 0 < gain["average"] < 0.01
     assert (redraws["auc"] > redraws["auc_dollar_amounts"]).mean() >= 0.7
 
@@ -368,6 +385,7 @@ def test_conclusions_hold_in_every_redraw(r, redraws):
     assert (redraws["electric_lgd_gap"] > 0).all()
     loss = r.redraws.loc["reprice_return"]
     assert loss["here"] < loss["lowest"]    # "a bigger loss than in any of the redraws"
+    assert r.redraws.loc["reprice_profit", "average"] < 0
     # "The model leans high", because it learned from riskier years.
     assert (redraws["loss_ratio"] > 1).mean() >= 0.8
     assert r.redraws.loc["default_rate_error", "average"] > 0

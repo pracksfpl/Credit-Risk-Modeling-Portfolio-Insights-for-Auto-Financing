@@ -61,6 +61,10 @@ INFLATION = 0.03
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis
 # ---------------------------------------------------------------------------
+# The lender's limits on the new payment and on total debt, as shares of monthly income
+MAX_PTI = 0.20
+MAX_DTI = 0.55
+
 # US banks paid 2.61% for funding in 2024 and consumer lenders 3.84% (FDIC).
 COST_OF_FUNDS = 0.035        # annual rate the lender pays for deposits and debt
 SERVICING_COST = 0.0075      # annual cost to service a loan, as % of balance

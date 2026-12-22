@@ -23,10 +23,10 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 - **Strongest predictors:** credit score, loan-to-value and recent delinquencies.
 - **Ranking power:** the riskiest 20% of loans hold 62% of defaults.
 - **Vehicle class:** sedans default at 7.8% and SUVs at 4.2%, but the credit tiers of their buyers explain most of that gap. The car matters after a default: the lender expects to lose 57% of the balance on a typical electric car and 51% on a typical pickup.
-- **Pricing:** 4% of 2024 loans carried an APR more than a point below the model's break-even rate (with a 3.5% funding cost). They returned -3.9% a year (95% interval -7.0% to -1.1%), against +3.5% for loans above break-even.
+- **Pricing:** 4% of 2024 loans carried an APR more than a point below the model's break-even rate (with a 3.5% funding cost). They returned -3.9% a year (95% interval -7.0% to -1.1%), against +3.5% for loans above break-even, and lost $320K. That equals 5% of the profit on all 2024 loans.
 - **Loan-to-value:** the lender does not charge for it, although the risk rises with it. Loans above 120% returned +1.2% a year, against +2.5% for all others. In 39% of them the buyer had added debt from an old car.
 - **Losses:** subprime tiers are 13% of dollars lent and 51% of expected loss. A repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices would lift expected loss from $11.4M to $16.2M.
-- **Early warning:** 19% of borrowers who paid late in the first six months went on to default, against 3% of the others.
+- **Early warning:** 19% of borrowers who paid late in the first six months went on to default, against 3% of the others. On the 2024 loans those defaults cost $997K.
 - **Checks:** in 20 new random portfolios the model beat the credit score in all 20, and the badly priced loans lost money in all 20 (-2.2% a year on average). With only what a lender knew in January 2024, those loans still returned -3.3%.
 
 <!-- results:end -->
@@ -65,7 +65,7 @@ Python 3.12; another operating system may differ in the last decimals.
 | Compare the simulation with published market figures | `src/benchmarks.py` | `outputs/tables/` |
 | Tune logistic regression and random forest | `src/train.py` | `models/` |
 | Out-of-time evaluation and interpretation | `src/evaluate.py` | `outputs/tables/`, `outputs/metrics.json` |
-| Expected loss, pricing, cutoff, stress test | `src/portfolio.py` | `outputs/tables/` |
+| Expected loss, stress test, pricing and what the advice is worth | `src/losses.py`, `src/pricing.py`, `src/portfolio.py` | `outputs/tables/`, `outputs/metrics.json` |
 | Fair-lending check by age | `src/fair_lending.py` | `outputs/tables/` |
 | Repeat the main results on 20 new random portfolios, and without look-ahead | `src/robustness.py`, `src/hindsight.py` | `outputs/tables/` |
 | Charts | `src/visualize.py` | `outputs/figures/` |
@@ -73,8 +73,9 @@ Python 3.12; another operating system may differ in the last decimals.
 | Report and slides | `src/report.py`, `src/slides.py` | `reports/`, `presentation/` |
 
 **Where to start reading:** the analysis is in `src/features.py`, `src/train.py`,
-`src/evaluate.py` and `src/portfolio.py`, about 1,200 lines in all. Most of the other
-code simulates the loans or writes the report, slides and dashboard.
+`src/evaluate.py`, `src/losses.py`, `src/pricing.py` and `src/portfolio.py`, about 1,250
+lines in all. Most of the other code simulates the loans or writes the report, slides and
+dashboard.
 
 `data/` and `models/` are not committed; the pipeline recreates them.
 Assumptions such as funding cost, depreciation rates and the stress scenario are

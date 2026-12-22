@@ -137,8 +137,9 @@
   "cutoff": {
     "best_cutoff": 0.28,
     "test_approval_rate": 0.9730826746,
-    "test_profit": 6343984.902,
-    "test_profit_approve_all": 6317039.477,
+    "test_declined": 126,
+    "test_gain": 26945.42456,
+    "best_gain_with_hindsight": 141184.0596,
     "flag_cutoff": 0.04731554775,
     "flag_rate": 0.2760093997,
     "recall": 0.6929824561,
@@ -163,8 +164,6 @@
       -0.06985358933,
       -0.01052720508
     ],
-    "reprice_share_of_shortfall": 0.7659055458,
-    "shortfall": 368271.467,
     "new_share_of_underpriced": 0.6883116883,
     "high_ltv_loans": 2184,
     "high_ltv_old_debt_share": 0.3919413919,
@@ -179,5 +178,16 @@
       "first_time_buyer": -0.2835642912,
       "retired": 0.6238596732
     }
+  },
+  "actions": {
+    "total_profit": 6317039.477,
+    "reprice_profit": -319775.949,
+    "payment_now": 650.2962011,
+    "payment_at_break_even": 720.831159,
+    "pd_now": 0.2176876269,
+    "pd_at_break_even": 0.2476220937,
+    "over_limit": 39,
+    "late_payers": 356,
+    "late_payer_loss": 997083.11
   }
 }

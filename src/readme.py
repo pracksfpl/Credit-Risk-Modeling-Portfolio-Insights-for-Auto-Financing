@@ -14,7 +14,7 @@ def results_block(r):
     for name, m in r.test["models"].items():
         label = f"**{name}**" if name == r.champion_name else name
         rows.append(f"| {label} | {m['auc']:.3f} | {m['ks']:.3f} | {m['brier']:.4f} |")
-    p, pr = r.portfolio, r.pricing
+    p, pr, a = r.portfolio, r.pricing, r.actions
     drivers = join_words(x.lower() for x in r.importance["label"].head(3))
     low, high = pr["reprice_return_interval"]
     default, loss = r.vehicles["default_rate"], r.vehicles["lgd"]
@@ -32,7 +32,9 @@ def results_block(r):
         f"{pct(config.COST_OF_FUNDS)} funding cost). They returned "
         f"{signed_pct(pr['reprice_return'])} a year (95% interval {signed_pct(low)} to "
         f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for loans above "
-        f"break-even.",
+        f"break-even, and lost {money(-a['reprice_profit'])}. That equals "
+        f"{pct(-a['reprice_profit'] / a['total_profit'], 0)} of the profit on all 2024 "
+        f"loans.",
         f"- **Loan-to-value:** the lender does not charge for it, although the risk rises "
         f"with it. Loans above 120% returned {signed_pct(pr['high_ltv_return'])} a year, "
         f"against {signed_pct(pr['other_ltv_return'])} for all others. In "
@@ -46,7 +48,8 @@ def results_block(r):
         f"{money(p['stress_el'])}.",
         f"- **Early warning:** {pct(r.early['flagged_default_rate'], 0)} of borrowers "
         f"who paid late in the first six months went on to default, against "
-        f"{pct(r.early['clean_default_rate'], 0)} of the others.",
+        f"{pct(r.early['clean_default_rate'], 0)} of the others. On the 2024 loans "
+        f"those defaults cost {money(a['late_payer_loss'])}.",
         f"- **Checks:** in {REDRAWS} new random portfolios the model beat the credit "
         f"score in {in_redraws(r, 'lead_over_score > 0')}, and the badly priced loans "
         f"lost money in {in_redraws(r, 'reprice_return < 0')} "

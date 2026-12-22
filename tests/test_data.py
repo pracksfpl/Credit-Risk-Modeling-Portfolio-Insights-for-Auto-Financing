@@ -7,8 +7,8 @@ import pytest
 from src import config
 from src.features import (AGE_PROXIES, CATEGORICAL_FEATURES, EARLY_FEATURES,
                           NUMERIC_FEATURES, TARGET, build_features, early_behavior)
-from src.generate_data import (MAX_CAR_AGE, MAX_DTI, MAX_LTV, MAX_PTI, choose_vehicles,
-                               generate, installments_paid)
+from src.generate_data import (MAX_CAR_AGE, MAX_LTV, choose_vehicles, generate,
+                               installments_paid)
 from src.validate import validate_tables
 
 N = 3_000
@@ -65,8 +65,8 @@ def test_default_rates_look_like_auto_lending(features):
 
 
 def test_underwriting_limits(features):
-    assert features["pti_ratio"].max() <= MAX_PTI + 0.001
-    assert features["dti_ratio"].max() <= MAX_DTI + 0.001
+    assert features["pti_ratio"].max() <= config.MAX_PTI + 0.001
+    assert features["dti_ratio"].max() <= config.MAX_DTI + 0.001
     assert features["ltv"].max() <= MAX_LTV + 0.001
     # No one puts down more than their yearly income or finances a new car
     # that costs less than any real one.

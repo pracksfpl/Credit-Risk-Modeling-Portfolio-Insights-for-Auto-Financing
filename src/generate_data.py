@@ -70,9 +70,7 @@ FEES_AND_EXTRAS = 2_700     # average for registration, dealer fees, service con
 # Reserve study finds that this is about half as likely for new cars as for used ones.
 PAYOFF_RATE = {"New": 0.010, "Used": 0.020}
 
-# Underwriting limits. The first two are shares of gross monthly income.
-MAX_PTI = 0.20
-MAX_DTI = 0.55
+# Underwriting limits. Those on payments and total debt are in src/config.py.
 MIN_LTV, MAX_LTV = 0.40, 1.40
 MAX_CAR_AGE = 14     # years
 
@@ -274,7 +272,8 @@ def make_vehicles_and_loans(borrowers, rng):
     # Largest payment underwriting will allow. Most buyers stop a little short of it.
     income = borrowers["annual_income"].to_numpy() / 12
     other_debt = borrowers["existing_monthly_debt"].to_numpy()
-    payment_limit = (np.minimum(MAX_PTI * income, MAX_DTI * income - other_debt)
+    payment_limit = (np.minimum(config.MAX_PTI * income,
+                                config.MAX_DTI * income - other_debt)
                      * rng.uniform(0.70, 1.0, n))
     # The price that goes with it, if the loan runs 72 months at the average used-car
     # rate and is 10% larger than the price.

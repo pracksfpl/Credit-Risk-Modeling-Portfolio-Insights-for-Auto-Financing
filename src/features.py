@@ -112,6 +112,13 @@ def assign_segment(df):
     )
 
 
+def payment_ratios(df):
+    """Payment-to-income and debt-to-income."""
+    total = df["existing_monthly_debt"] + df["monthly_payment"]
+    return {"pti_ratio": df["monthly_payment"] / df["monthly_income"],
+            "dti_ratio": total / df["monthly_income"]}
+
+
 def build_features(tables):
     validate_tables(tables)
     df = (tables["loans"]
@@ -121,9 +128,7 @@ def build_features(tables):
     # Affordability
     df["monthly_income"] = df["annual_income"] / 12
     df["log_income"] = np.log(df["annual_income"])
-    df["pti_ratio"] = df["monthly_payment"] / df["monthly_income"]
-    df["dti_ratio"] = ((df["existing_monthly_debt"] + df["monthly_payment"])
-                       / df["monthly_income"])
+    df = df.assign(**payment_ratios(df))
 
     # Collateral
     df["ltv"] = df["loan_amount"] / df["market_value"]

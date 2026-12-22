@@ -6,10 +6,11 @@ import pytest
 
 from src import config, finance
 from src.evaluate import decile_table, population_stability
-from src.portfolio import (break_even_apr, cutoff_curve, loss_given_default,
-                           loss_on_default, position_at_default, realized_economics,
-                           return_summary, vehicle_risk)
-from src.features import TARGET
+from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
+from src.losses import loss_given_default, loss_on_default, position_at_default
+from src.portfolio import vehicle_risk
+from src.pricing import (break_even_apr, charge_break_even, cutoff_curve,
+                         realized_economics, return_summary)
 from src.utils import bootstrap_interval, margin_of_error
 
 
@@ -121,6 +122,30 @@ def test_break_even_apr_covers_every_cost():
         (riskless - CARRY) / 0.8)
     risky = break_even_apr(loan.assign(pd=0.2, expected_loss=1_500.0), no_payoffs)[0]
     assert risky > riskless
+
+
+class PaymentIsRisk:
+    """Stands in for the model: the default probability equals payment-to-income."""
+
+    def predict_proba(self, loans):
+        return np.column_stack([1 - loans["pti_ratio"], loans["pti_ratio"]])
+
+
+def test_charging_the_break_even_apr_raises_the_payment_and_the_risk():
+    """A loan of $24,000 over 48 months costs $564 a month at 6% and $609 at 10%. On an
+    income of $3,000 the second one is just over the limit of 20%."""
+    loan = pd.DataFrame({
+        **dict.fromkeys(NUMERIC_FEATURES + CATEGORICAL_FEATURES, 0),
+        "loan_amount": [24_000.0], "apr": 0.06, "margin": -0.04, "term_months": 48,
+        "monthly_income": 3_000.0, "existing_monthly_debt": 0.0,
+        "market_value": 24_000.0, "vehicle_class": "SUV", "vehicle_age_years": 0})
+    now = charge_break_even(loan.assign(margin=0.0), PaymentIsRisk()).iloc[0]
+    new = charge_break_even(loan, PaymentIsRisk()).iloc[0]
+    assert (now["apr"], new["apr"]) == pytest.approx((0.06, 0.10))
+    assert (now["monthly_payment"], new["monthly_payment"]) == pytest.approx(
+        (563.64, 608.70), abs=0.01)
+    assert new["pd"] == pytest.approx(608.70 / 3_000, abs=1e-5)
+    assert new["over_limit"] and not now["over_limit"]
 
 
 def test_returns_weight_loans_by_balance():

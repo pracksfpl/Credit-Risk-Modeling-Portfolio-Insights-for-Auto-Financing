@@ -61,6 +61,10 @@ table Loans
 		formatString: 0.0%
 		lineageTag: d918b5cd-7207-55ff-bcb3-5f115562b8ee
 
+	measure 'Reprice Profit' = CALCULATE ( SUM ( Loans[Profit Amount] ), Loans[Reprice] = 1 )
+		formatString: \$#,0
+		lineageTag: 10395f45-480e-5c62-97d4-2c3f34997668
+
 	measure 'Share of Originations' = DIVIDE ( [Originations], CALCULATE ( [Originations], ALLSELECTED () ) )
 		formatString: 0%
 		lineageTag: d2dd8ed2-a581-59e3-973c-b7fe3a0bf1b3

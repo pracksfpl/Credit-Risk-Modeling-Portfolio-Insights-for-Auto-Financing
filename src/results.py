@@ -99,6 +99,7 @@ def load_results():
         pricing=metrics["pricing"],
         fairness=metrics["fair_lending"],
         cutoff=metrics["cutoff"],
+        actions=metrics["actions"],
         champion_name=name,
         champion=models[name],
         benchmark=models["Credit score only"],

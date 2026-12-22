@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from src import config
-from src.dashboard_preview import measure, shades
+from src.dashboard_preview import measure, shades, show
 from src.export_powerbi import MEASURES, RED_TO_BLUE
 from src.results import MIN_LOANS
 from src.utils import load_metrics
@@ -53,6 +53,9 @@ def test_preview_numbers_match_the_report(loans):
             ("Underpriced Share", test_loans, metrics["pricing"]["underpriced_share"]),
             ("Reprice Share", test_loans, metrics["pricing"]["reprice_share"])]:
         assert measure(name, group, loans) == pytest.approx(expected, abs=5e-5), name
+    lost = measure("Reprice Profit", test_loans, loans)
+    assert lost == pytest.approx(metrics["actions"]["reprice_profit"], abs=1)
+    assert show("Reprice Profit", lost) == f"-${-lost:,.0f}"
 
 
 def test_every_measure_has_a_preview_version(loans):

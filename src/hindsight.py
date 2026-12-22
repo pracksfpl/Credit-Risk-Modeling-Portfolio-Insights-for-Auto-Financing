@@ -13,8 +13,8 @@ from sklearn.metrics import roc_auc_score
 
 from src import config
 from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES, TARGET
-from src.portfolio import (annual_return, break_even_apr, expected_loss,
-                           fit_loss_model, multiply_odds)
+from src.losses import expected_loss, fit_loss_model, multiply_odds
+from src.pricing import annual_return, break_even_apr
 
 
 def months_known(loans):

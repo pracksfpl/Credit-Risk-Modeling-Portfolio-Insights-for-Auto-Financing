@@ -567,7 +567,7 @@ def example_slide(deck, r):
 
 
 def pricing_slide(deck, r):
-    pr = r.pricing
+    pr, a = r.pricing, r.actions
     low, high = pr["reprice_return_interval"]
     redraws = r.redraws.loc["reprice_return"]
     known = r.redraws.loc["known_reprice_return", "here"]
@@ -577,9 +577,14 @@ def pricing_slide(deck, r):
         "cost) / expected balance. Each pair of bars is a group of 2024 loans, "
         "sorted by how far the APR is above or below break-even. Realized returns "
         "follow the expected ones, so the break-even rate can be trusted. Loans up to a "
-        "point short came out about even, so the larger gaps come first. If asked about "
-        "look-ahead: with only what was known in January 2024, these loans still returned "
-        f"{signed_pct(known)} a year. If asked about the {pct(config.COST_OF_FUNDS)} "
+        "point short came out about even, so the larger gaps come first. If asked whether "
+        "a higher rate would backfire: at break-even the average payment on these loans "
+        f"goes from {money(a['payment_now'])} to {money(a['payment_at_break_even'])}, the "
+        f"average PD from {pct(a['pd_now'])} to {pct(a['pd_at_break_even'])}, and "
+        f"{a['over_limit']} of them would break the lender's payment limits. Those need "
+        "more money down, or a no. If asked about look-ahead: with only what was known in "
+        f"January 2024, these loans still returned {signed_pct(known)} a year. If asked "
+        f"about the {pct(config.COST_OF_FUNDS)} "
         "funding cost: US banks averaged 2.6% in 2024 and consumer lenders 3.8% (FDIC).")
     table = r.tables["return_by_margin"]
     add_text(slide, (0.6, 1.7, 8.4, 0.45),
@@ -599,8 +604,9 @@ def pricing_slide(deck, r):
          f"{signed_pct(high)}). In {REDRAWS} new portfolios: "
          f"{signed_pct(redraws['average'])} on average, below zero in "
          f"{in_redraws(r, 'reprice_return < 0')}", {"size": 15, "space_after": 12}),
-        (pct(pr["reprice_share_of_shortfall"], 0), {**big, "color": BLUE}),
-        ("of all the missing interest is on these loans", {"size": 15}),
+        (money(-a["reprice_profit"]), {**big, "color": DARK_ORANGE}),
+        (f"lost on them, equal to {pct(-a['reprice_profit'] / a['total_profit'], 0)} of "
+         "the profit on all 2024 loans", {"size": 15}),
     ])
     other = r.tables["funding_sensitivity"].iloc[2]
     add_footnote(slide, f"Below break-even at all: {pct(pr['underpriced_share'], 0)} of "
@@ -667,11 +673,13 @@ def stress_slide(deck, r):
 
 
 def early_slide(deck, r):
-    e = r.early
+    e, a = r.early, r.actions
     typical = r.redraws.loc["late_payer_default_rate", "average"]
+    saved = a["late_payer_loss"] / 10 / a["late_payers"]
     slide = new_slide(
         deck, "A late payment in the first six months is a strong warning",
-        "This model is used after booking, for collections - not for approval.")
+        "This model is used after booking, for collections - not for approval. The one in "
+        "ten is an example, not a result: nothing in the data shows how well calls work.")
     add_stat(slide, (0.6, 1.9, 3.85, 3.3), pct(e["flagged_default_rate"], 0),
              f"default rate for loans with a late payment in months 1-6 "
              f"({pct(typical, 0)} on average in {REDRAWS} new portfolios)",
@@ -683,9 +691,10 @@ def early_slide(deck, r):
              f"AUC with payment history, up from {e['origination']['auc']:.3f} "
              "at origination")
     add_text(slide, (0.6, 5.6, 12.1, 1.1), [
-        f"Only {pct(e['flagged_share'])} of open loans are flagged, so calling "
-        f"each of them is cheap. They account for "
-        f"{pct(e['flagged_capture'], 0)} of later defaults."], size=18)
+        f"Only {pct(e['flagged_share'])} of open loans are flagged, but they account for "
+        f"{pct(e['flagged_capture'], 0)} of later defaults and cost "
+        f"{money(a['late_payer_loss'])}. If calls prevented one in ten of those defaults, "
+        f"they would save about ${saved:,.0f} per borrower called."], size=18)
     add_footnote(slide, "Predicts default in months 7-24 for loans still open "
                         "after month 6 (2024 test loans).")
 
@@ -732,7 +741,8 @@ def dashboard_slide(deck, r):
         "Default rate by payment size and loan-to-value; predicted vs actual on 2024 "
         "loans",
         ("Loss and Pricing", page),
-        "Return by tier and risk band; expected loss; share of loans underpriced",
+        "Return by tier and risk band; expected loss; share and profit of loans to "
+        "reprice",
         ("Filters", page), "Vintage, new or used, vehicle class"], size=15,
         space_after=14)
     add_footnote(slide, "Preview drawn in Python, not a Power BI screenshot. "
@@ -740,14 +750,18 @@ def dashboard_slide(deck, r):
 
 
 def recommendation_slide(deck, r):
-    pr = r.pricing
+    pr, a, p = r.pricing, r.actions, r.portfolio
     slide = new_slide(
-        deck, "Recommendations",
-        "Tie each recommendation back to the slide that supports it.")
+        deck, "Recommendations: fix the pricing first",
+        "Tie each recommendation back to the slide that supports it. If asked why not just "
+        "decline risky loans: the best cutoff on 2022-23 loans added only "
+        f"{money(r.cutoff['test_gain'])} in 2024, because the high interest on those loans "
+        "nearly covers their losses.")
     rows = [["Action", "Why"],
             ["Reprice loans over a point below break-even",
-             f"They returned {signed_pct(pr['reprice_return'])} a year, loans above "
-             f"break-even {signed_pct(pr['priced_return'])}"],
+             f"They lost {money(-a['reprice_profit'])}, equal to "
+             f"{pct(-a['reprice_profit'] / a['total_profit'], 0)} of the profit on 2024 "
+             "loans"],
             ["Raise the APR with loan-to-value",
              f"Loans above 120%: {signed_pct(pr['high_ltv_return'])} a year, "
              f"others {signed_pct(pr['other_ltv_return'])}"],
@@ -755,18 +769,18 @@ def recommendation_slide(deck, r):
              f"Prime defaults: {pct(r.heat_pti.loc['Prime', '16%+'])}, against "
              f"{pct(r.heat_pti.loc['Prime', 'under 8%'])} in the lowest band"],
             ["Call borrowers at the first late payment",
-             f"Flagged loans default at {pct(r.early['flagged_default_rate'], 0)}, "
-             f"others at {pct(r.early['clean_default_rate'])}"],
+             f"{pct(r.early['flagged_default_rate'], 0)} of them later default, which cost "
+             f"{money(a['late_payer_loss'])} on 2024 loans"],
             ["Hold capital for a downturn",
-             f"Stress case adds {pct(r.portfolio['stress_increase'], 0)} to "
-             "expected loss"],
+             f"Stress case adds {pct(p['stress_increase'], 0)} "
+             f"({money(p['stress_el'] - p['stress_base_el'])}) to expected loss"],
             ["Re-check the model on every new vintage",
              f"In {REDRAWS} new portfolios it overestimated loss by "
              f"{pct(r.redraws.loc['loss_ratio', 'average'] - 1, 0)} on average"]]
     add_table(slide, (0.6, 1.8, 12.1, 4.9), rows, [1, 1], size=17)
-    add_footnote(slide, "Declining more loans is not on the list: the most profitable "
-                        f"cutoff still approved {pct(r.cutoff['test_approval_rate'])} "
-                        "of 2024 loans.")
+    add_footnote(slide, "Declining more loans is not on the list: a cutoff on the "
+                        "probability of default would have added only "
+                        f"{money(r.cutoff['test_gain'])} on 2024 loans.")
 
 
 def limits_slide(deck, r):

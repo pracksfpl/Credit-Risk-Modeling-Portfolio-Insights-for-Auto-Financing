@@ -19,7 +19,8 @@ from src.features import (CATEGORICAL_FEATURES, DOLLAR_AMOUNTS, ENGINEERED_FEATU
                           NUMERIC_FEATURES, TARGET, build_features)
 from src.generate_data import generate
 from src.hindsight import results_without_hindsight
-from src.portfolio import LTV_BINS, annual_return, score_loans
+from src.portfolio import LTV_BINS, score_loans
+from src.pricing import annual_return, charge_break_even, cutoff_curve
 from src.train import SPLINE_FEATURES, make_pipeline, split_by_vintage
 from src.utils import save_table
 
@@ -54,6 +55,7 @@ def one_draw(seed, logistic, forest):
         return roc_auc_score(test[TARGET], predicted)
 
     below, above = test[test["underpriced"]], test[~test["underpriced"]]
+    reprice = test[test["reprice"]]
     high_ltv = loans["ltv"] > LTV_BINS[-2]
     paid_late = ((test["open_after_early_window"] == 1)
                  & (test["early_late_months"] > 0))
@@ -70,7 +72,10 @@ def one_draw(seed, logistic, forest):
         "underpriced_share": test["underpriced"].mean(),
         "underpriced_return": annual_return(below),
         "priced_return": annual_return(above),
-        "reprice_return": annual_return(test[test["reprice"]]),
+        "reprice_return": annual_return(reprice),
+        "reprice_profit": reprice["profit"].sum(),
+        "over_limit_share": charge_break_even(reprice, logistic)["over_limit"].mean(),
+        "best_cutoff_gain": cutoff_curve(test)["profit"].max() - test["profit"].sum(),
         "high_ltv_return": annual_return(loans[high_ltv]),
         "other_ltv_return": annual_return(loans[~high_ltv]),
         "late_payer_default_rate": test.loc[paid_late, TARGET].mean(),

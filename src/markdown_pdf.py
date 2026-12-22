@@ -48,6 +48,8 @@ def make_styles():
                              spaceAfter=4, **heading),
         "cell": ParagraphStyle("cell", parent=body, fontSize=8.5, leading=10.5,
                                spaceAfter=0),
+        "reference": ParagraphStyle("reference", parent=body, fontSize=8.5,
+                                    leading=10.5, spaceAfter=3),
         "caption": ParagraphStyle("caption", parent=body, fontSize=8.5,
                                   leading=11, textColor=MUTED,
                                   fontName="Helvetica-Oblique", spaceAfter=10),
@@ -102,15 +104,16 @@ def make_image(path, caption, styles):
             Paragraph(inline(caption), styles["caption"])]
 
 
-def make_list(block, styles):
+def make_list(block, style):
     """Bullets ("- ") or numbers ("1. "); long items may wrap onto new lines."""
     items = re.split(r"\n(?=- |\d+\. )", block)
     texts = [" ".join(re.sub(r"^(- |\d+\. )", "", item).split()) for item in items]
     numbered = block[0].isdigit()
     return ListFlowable(
-        [Paragraph(inline(text), styles["body"]) for text in texts],
+        [Paragraph(inline(text), style) for text in texts],
         bulletType="1" if numbered else "bullet",
-        bulletFormat="%s." if numbered else None, bulletFontSize=9, leftIndent=16)
+        bulletFormat="%s." if numbered else None,
+        bulletFontSize=style.fontSize - 1, leftIndent=16)
 
 
 def introduces_next(item):
@@ -124,7 +127,7 @@ def introduces_next(item):
 
 def parse(markdown, base_dir, styles):
     """Convert each block of Markdown to reportlab objects."""
-    story = []
+    story, list_style = [], styles["body"]
 
     def add_together(parts):
         """Keep a table, figure or formula on the same page as its lead-in."""
@@ -142,6 +145,8 @@ def parse(markdown, base_dir, styles):
             if not (story and introduces_next(story[-1])):
                 story.append(CondPageBreak(1.2 * inch))   # none alone at the bottom
             story.append(Paragraph(inline(heading.group(2)), styles[style]))
+            if heading.group(2) == "References":
+                list_style = styles["reference"]
         elif image:
             add_together(make_image((base_dir / image.group(2)).resolve(),
                                     image.group(1), styles))
@@ -153,7 +158,7 @@ def parse(markdown, base_dir, styles):
             add_together([Preformatted("\n".join(lines[1:-1]), styles["code"]),
                           Spacer(1, 6)])
         elif re.match(r"- |\d+\. ", block):
-            story.append(make_list(block, styles))
+            story.append(make_list(block, list_style))
         elif block.startswith("> "):
             text = " ".join(line.removeprefix("> ") for line in lines)
             story.append(Paragraph(inline(text), styles["quote"]))

@@ -134,20 +134,6 @@
                       "Entity": "Loans"
                     }
                   },
-                  "Property": "EL Rate"
-                }
-              },
-              "queryRef": "Loans.EL Rate",
-              "nativeQueryRef": "EL Rate"
-            },
-            {
-              "field": {
-                "Measure": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "Loans"
-                    }
-                  },
                   "Property": "Annual Return"
                 }
               },
@@ -181,6 +167,20 @@
               },
               "queryRef": "Loans.Reprice Share",
               "nativeQueryRef": "Reprice Share"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Reprice Profit"
+                }
+              },
+              "queryRef": "Loans.Reprice Profit",
+              "nativeQueryRef": "Reprice Profit"
             }
           ]
         }

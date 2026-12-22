@@ -30,6 +30,7 @@ def measure(name, loans, everything):
         loans = loans[loans["Vintage"] == config.TEST_VINTAGE]
         name = "Average PD" if name.startswith("Predicted") else "Default Rate"
     lent, expected = loans["Loan Amount"].sum(), loans["Expected Loss Amount"].sum()
+    reprice = loans[loans["Reprice"] == 1]
     return {
         "Loan Count": len(loans),
         "Originations": lent,
@@ -42,6 +43,7 @@ def measure(name, loans, everything):
         "Average APR": loans["APR"].mean(),
         "Underpriced Share": loans["Underpriced"].mean(),
         "Reprice Share": loans["Reprice"].mean(),
+        "Reprice Profit": reprice["Profit Amount"].sum(min_count=1),   # blank if none
         "Share of Originations": lent / everything["Loan Amount"].sum(),
         "Share of Expected Loss": expected / everything["Expected Loss Amount"].sum(),
     }[name]
@@ -54,7 +56,8 @@ def show(name, value):
         return ""
     if style.endswith("%"):
         return f"{value:.{style.count('0') - 1}%}"
-    return ("$" if "$" in style else "") + f"{value:,.0f}"
+    return ("-" if value < 0 else "") + ("$" if "$" in style else "") + (
+        f"{abs(value):,.0f}")
 
 
 def show_short(name, value):

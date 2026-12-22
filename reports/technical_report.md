@@ -27,17 +27,19 @@ tuned to published US figures.
 - **Some loans are priced too low for their risk.** 4% of
   2024 loans carried an APR more than a point below the model's break-even rate. They
   returned -3.9% a year, against
-  +3.5% for the loans above break-even. That loss is larger
-  than usual: over 20 new random portfolios it averages -2.2%.
+  +3.5% for the loans above break-even. They lost
+  $320K, equal to
+  5% of the profit on all 2024 loans.
 - **The APR ignores loan-to-value, but the risk does not.** Loans above 120% returned
   +1.2% a year, against
   +2.5% for all others. In
   39% of them the buyer had added debt from an old
   car.
-- **The conclusions are not luck.** I repeated the analysis on those 20 new
-  portfolios. The model beat the credit score in all 20,
-  and loans priced more than a point too low lost money in
-  all 20 (section 12).
+- **The conclusions are not luck.** I repeated the analysis on 20 new random
+  portfolios. The model beat the credit score in all 20.
+  Loans priced more than a point too low lost money in
+  all 20, although less than here: -2.2% a
+  year on average (section 12).
 
 **What I would recommend**
 
@@ -75,7 +77,8 @@ $32K, average credit score 707, average APR
   [2]. Borrowers with more income and a longer credit history tend to
   score higher.
 - Every buyer has a type of car and a budget. The lender caps the new payment at
-  20% and total debt at 55% of gross monthly income, and
+  20% and total debt at 55% of gross monthly
+  income, and
   buyers who cannot afford the car they want settle for an older one. Weaker credit goes
   with smaller budgets, so these buyers choose used cars, compacts and sedans more often.
 - Vehicle class has no effect of its own on default, but some classes lose value faster.
@@ -471,10 +474,17 @@ they lost money: -1.4% a year (95% interval
 point short came out about even (-0.4%). The
 179 loans that were more than a point short returned
 -3.9%, and 20% of them
-defaulted. Bringing every loan up to break-even would have taken
-$368K more interest over 24 months, and
-77% of that is missing on those
-179 loans. They are the ones to fix first.
+defaulted. They lost $320K, equal to
+5% of the profit on all 2024 loans. They are
+the ones to fix first.
+
+**A higher rate is not always the answer.** At the break-even APR, the average payment on
+those 179 loans goes from $650 to
+$721 a month. That is harder to pay, so the model's average
+PD rises from 21.8% to 24.8%, and
+39 of the loans would break the lender's own limits on payments and
+debt. Those borrowers need a bigger down payment or a smaller loan. If neither is
+possible, the lender should decline.
 
 **Can the break-even rate be trusted?** Realized returns rise steadily with the gap
 between a loan's APR and its break-even APR, and land close to what the model expected.
@@ -505,14 +515,17 @@ Across all tiers and years, the 2,184 loans above 120% returned
 built the lender this way, so the lesson is that the method can find such a gap, not that
 real lenders leave one.
 
-**Should the lender simply decline risky loans?** I picked the
-profit-maximizing cutoff on 2022-2023 loans (approve if PD is at most
-28%) and applied it to 2024. It approves
-97.3% of loans and
-adds only $27K of profit compared with
-approving all of them. So a blunt decline rule is not the main lever: pricing is. One
-caveat: every loan in this data was approved by the original lender, so I cannot say how
-declined applicants would have performed (reject inference).
+**Should the lender simply decline risky loans?** I picked the most
+profitable cutoff on 2022-2023 loans (approve if PD is at most
+28%) and applied it to 2024. It declines
+126 loans but adds only $27K of profit,
+because the high interest on them nearly covers their losses. Even the best cutoff picked
+in hindsight adds less ($141K) than the
+$320K that the badly priced loans lost, and that is also true in
+16 of 20 redraws (section 12). So the main
+lever is the price, not the approval. One caveat: every loan in this data was approved by
+the original lender, so I cannot say how declined applicants would have performed (reject
+inference).
 
 ## 10. After a loan is booked: early warning
 
@@ -539,7 +552,10 @@ improves from 0.808 with the origination score to
 **A simple rule works too.** 8% of these loans had at least one
 late payment in the first six months. 19% of them went on
 to default, against 3% of the others. They account for
-33% of later defaults.
+33% of later defaults, which cost
+$997K. If phone calls prevented one in ten of those defaults, they
+would save about $280 for each of the
+356 borrowers called.
 
 ## 11. Fair-lending check
 
@@ -624,7 +640,10 @@ section 6, so the interval was a fair measure of luck.
 
 **The size of the pricing loss was partly bad luck.** Loans more than a point below
 break-even returned -3.9% a year here, a bigger loss than in any of the
-redraws. Their average, -2.2%, is the better estimate.
+redraws. Their average, -2.2%, is the better estimate. In dollars
+that is $198K instead of $320K. At the break-even APR,
+14% of those loans would break the payment limits, instead of
+22%.
 
 **The model leans high.** It predicted too much loss in
 19 of 20 redraws,
@@ -665,16 +684,15 @@ The share of loans below break-even moves a lot, so it should never be quoted wi
 assumption. The pattern is steadier: at every rate most of these loans are for new cars,
 and as a group they lose money.
 
-### Simpler inputs
+### Do the features I built help?
 
-I refit the logistic regression without the features I built. With only the fields on the
-application, the AUC on 2024 loans is 0.787. Adding the raw dollar
-amounts (income, loan, payment, other debt and car value) gives
-0.807. Replacing them with my ratios and depreciation features
-gives 0.806, so here they make no real difference. My features beat the dollar
-amounts in 16 of 20 redraws, but by only 0.003 on
-average, because the credit score does most of the work. Their real advantage is that a
-ratio is easier to explain, and to set a limit on, than five dollar amounts.
+With only the fields on the application, the AUC on 2024 loans is
+0.787. Adding raw dollar amounts (income, loan, payment, other debt and
+car value) gives 0.807, and using my ratios and depreciation
+features instead gives 0.806. My features beat the dollar amounts
+in 16 of 20 redraws, but by only 0.003 on average.
+Their real advantage is that a ratio is easier to explain, and to set a limit on, than five
+dollar amounts.
 
 ## 13. Power BI dashboard
 
@@ -685,8 +703,8 @@ vehicle class filters:
   class.
 - **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
   predicted versus actual defaults on the 2024 loans.
-- **Loss and Pricing** - return by tier and risk band, expected loss, and the share of
-  loans below break-even or more than a point below it.
+- **Loss and Pricing** - return by tier and risk band, expected loss, and how many loans
+  are more than a point below break-even and what they earned.
 
 ![Figure 12. The Portfolio Overview page. A preview drawn in Python from the dashboard's layout and data, not a Power BI screenshot.](../outputs/figures/dashboard_overview.png)
 
@@ -698,9 +716,9 @@ APRs were lower in 2022, when 31% of loans fell short.
 ## 14. Recommendations
 
 1. **Price on risk within tiers.** Compare every APR with the loan's break-even APR
-   before booking. Where it is more than a point short, reprice the loan or require more
-   money down. In 2024 that was 179 loans
-   (4%). Document the reason for each change (section 11).
+   before booking. Where it is more than a point short, reprice the loan, require more
+   money down or decline. In 2024 that was 179 loans, which lost
+   $320K. Document the reason for each change (section 11).
 2. **Charge for loan-to-value.** For prime loans the break-even APR rises from
    5.7% below 95% LTV to
    7.2% above 120%, but the lender does not
@@ -712,8 +730,9 @@ APRs were lower in 2022, when 31% of loans fell short.
 3. **Watch payment size.** Treat PTI of 16% or more as a manual review trigger,
    even for prime borrowers. Their default rate is 6.3%, against
    1.5% when the payment is under 8% of income.
-4. **Act on the first late payment.** Call borrowers at 30 days. By 60 days only
-   21% catch up in the next month.
+4. **Act on the first late payment.** Call borrowers at 30 days, because at 60 days only
+   21% catch up by the next month. Among the 2024 loans, borrowers
+   who paid late in the first six months went on to cost $997K.
 5. **Plan for stress.** Reserves cover expected losses. Hold enough capital on top
    to absorb the $4.8M that the stress case adds.
    Banks must reserve for the whole loan term [10], so a real reserve
@@ -728,7 +747,7 @@ APRs were lower in 2022, when 31% of loans fell short.
   from my assumptions, not from evidence.
 - The 24-month window misses later defaults, especially on 72-84 month loans, and
   charges the whole booking cost to the first two years. Balances still open at
-  month 24 are counted at full value, even if late.
+  month 24 count in full, even if late.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
 - No macroeconomic variables (unemployment, interest rates) are in the model.
 - Returns leave out late fees, and also the extra capital and collection staff that
@@ -741,8 +760,9 @@ APRs were lower in 2022, when 31% of loans fell short.
 ## Appendix A. How realistic is the simulation?
 
 **The loans.** I tuned the 2024 loans to look like US auto loans in the fourth quarter of
-2024. The down payments are from Edmunds [11] and the rest is from Experian
-[2]:
+2024. In every credit tier with at least 50 loans, my average loan is within 9.3% of
+Experian's. The published down payments are from Edmunds [11] and the rest is
+from Experian [2]:
 
 | 2024 loans | New, simulated | New, published | Used, simulated | Used, published |
 |---|---|---|---|---|
@@ -758,13 +778,10 @@ APRs were lower in 2022, when 31% of loans fell short.
 | Near prime share | 9.2% | 10.9% | 19.6% | 18.8% |
 | Subprime and deep subprime share | 6.4% | 5.7% | 21.6% | 21.7% |
 
-In every credit tier with at least 50 loans, my average loan is within 9.3% of
-Experian's.
-
 **Car ages.** 66% of my 2024 loans are for cars
-up to three model years old, the same as in Experian's data. Used-car loans shrink with the
-age of the car: for cars up to 3, 4-8 and 9 or more model years old, mine average
-$32,798, $23,437 and $16,649. Experian's averages for 2024 are $32,381, $24,198 and $19,376 [12].
+up to three model years old, the same as in Experian's data. My used-car loans average
+$32,798, $23,437 and $16,649 for cars up to 3, 4-8 and 9 or more model years old, against Experian's
+$32,381, $24,198 and $19,376 [12].
 
 **Trade-ins and loan-to-value.** I tuned the down payments to the average loan-to-value
 that the CFPB reports for each type of trade-in [3]:
@@ -775,15 +792,14 @@ that the CFPB reports for each type of trade-in [3]:
 | Positive equity | 93% | 89% | 1.4% | 1.3% |
 | Negative equity | 119% | 119% | 5.3% | 4.3% |
 
-The last two columns cover new-car loans only. They are a check, because I did not tune to
-them. The CFPB counts loans sent to repossession within two years, which is close to my
-definition of default but not the same.
+The last two columns cover new-car loans only. I did not tune to them, so they are a check,
+although repossession within two years is not quite the same as my definition of default.
 
 Experian reports a higher average loan-to-value: 110% for new cars and 117% for used cars,
 against my 98% and 103%. That does not fit with its own
-average loan and car value (third row of the first table), so it must measure car values
-differently there. Over all my loans the average is 101%, close to the
-100% in the CFPB's data.
+average loan and car value in the first table, so it must measure car values differently
+there. My overall average of 101% is close to the 100% in the
+CFPB's data.
 
 **What happens after booking**, for all my loans:
 
@@ -802,17 +818,15 @@ differently there. Over all my loans the average is 101%, close to the
 | Recovered after a default, credit score up to 600 | 40% | 36% | [16] |
 | Average debt left after the car is sold | $13,773 | $11,340 | [17] |
 
-- **Late payments.** Experian covers loans and leases of every age, while mine are at
-  most two years old. Its rates by type of car do not average to its total, so I compare
-  only the ratios between them. The New York Fed measures balances; I count loans. The
-  CFPB followed subprime loans made in 2014-2016 for three years, mine run for two, and I
-  did not tune to that row.
+- **Late payments.** Experian covers loans and leases of every age; mine are at most two
+  years old. Its rates by type of car do not average to its total, so I compare only their
+  ratios. The New York Fed measures balances; I count loans. The CFPB followed loans made
+  in 2014-2016 for three years, mine run for two, and I did not tune to that row.
 - **Early payoffs.** The Federal Reserve study also finds that new-car loans are paid off
   about half as often as comparable used-car loans, which I built in.
-- **Recoveries.** KBRA reports on pools of prime and non-prime loans. The credit score
-  limits in those rows are my translation. More debt is left after a sale in my data,
-  partly because all my defaults fall in the first two years, when borrowers still owe the
-  most.
+- **Recoveries.** KBRA reports on pools of prime and non-prime loans, and the credit score
+  limits are my translation. More debt is left after a sale in my data, partly because all
+  my defaults fall in the first two years, when borrowers owe the most.
 - **Loss level.** My 2024 loans lost 1.5% of their average balance a year
   (new cars 1.0%, used cars 2.0%). Ally Financial, a large
   US auto lender, charged off 2.16% in 2024 [18], with more used cars in its mix:

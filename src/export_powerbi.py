@@ -91,6 +91,8 @@ MEASURES = {
     "Average APR": ("AVERAGE ( Loans[APR] )", "0.00%"),
     "Underpriced Share": ("AVERAGE ( Loans[Underpriced] )", "0.0%"),
     "Reprice Share": ("AVERAGE ( Loans[Reprice] )", "0.0%"),
+    "Reprice Profit": (
+        "CALCULATE ( SUM ( Loans[Profit Amount] ), Loans[Reprice] = 1 )", "\\$#,0"),
     "Share of Originations": (
         "DIVIDE ( [Originations], CALCULATE ( [Originations], ALLSELECTED () ) )",
         "0%"),
@@ -377,8 +379,8 @@ def report_pages():
         table((16, 392, 1248, 320), "Pricing by credit tier (choose vintage "
               f"{config.TEST_VINTAGE} to match the report)", "Credit Tier",
               ["Loan Count", "Average APR", "Default Rate", "Expected Loss",
-               "Net Loss", "EL Rate", "Annual Return", "Underpriced Share",
-               "Reprice Share"], sort=("Credit Tier", "Ascending")),
+               "Net Loss", "Annual Return", "Underpriced Share", "Reprice Share",
+               "Reprice Profit"], sort=("Credit Tier", "Ascending")),
     ]
     return [("overview", "Portfolio Overview", overview),
             ("drivers", "Risk Drivers", drivers),
