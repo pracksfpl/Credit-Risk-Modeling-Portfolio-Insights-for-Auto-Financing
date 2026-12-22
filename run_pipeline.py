@@ -30,11 +30,22 @@ STEPS = [
 ]
 
 
+def run_step(module, wait=3):
+    """Run one step. If a file cannot be written, wait and try once more: Windows
+    refuses while another program, such as an editor or Git, is reading the file."""
+    try:
+        module.main()
+    except OSError as error:
+        print(f"  {error}. Trying this step again.", flush=True)
+        time.sleep(wait)
+        module.main()
+
+
 def main():
     start = time.time()
     for number, (name, module) in enumerate(STEPS, 1):
         print(f"[{number}/{len(STEPS)}] {name}", flush=True)
-        module.main()
+        run_step(module)
     print(f"Done in {time.time() - start:.0f} seconds.")
 
 

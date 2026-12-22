@@ -16,18 +16,18 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 
 | Model (tested on 2024 loans) | AUC | KS | Brier |
 |---|---|---|---|
-| **Logistic Regression** | 0.820 | 0.527 | 0.0403 |
-| Random Forest | 0.816 | 0.507 | 0.0409 |
-| Credit score only | 0.801 | 0.487 | 0.0417 |
+| **Logistic Regression** | 0.806 | 0.458 | 0.0423 |
+| Random Forest | 0.795 | 0.447 | 0.0429 |
+| Credit score only | 0.775 | 0.427 | 0.0436 |
 
-- **Strongest predictors:** credit score, debt-to-income and payment-to-income.
-- **Ranking power:** the riskiest 20% of loans hold 66% of defaults.
-- **Vehicle class:** sedans default at 8.3% and SUVs at 3.9%, but the credit tiers of their buyers explain almost all of that gap. The car matters after a default: the lender expects to lose 57% of the balance on a typical electric car and 53% on a typical pickup.
-- **Pricing:** 4% of 2024 loans carried an APR more than a point below the model's break-even rate (with a 3.5% funding cost). They returned -3.8% a year (95% interval -6.0% to -1.8%), against +3.3% for loans above break-even.
-- **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned -0.1% a year, against +2.3% for all others.
-- **Losses:** subprime tiers are 12% of dollars lent and 44% of expected loss. A repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices would lift expected loss from $11.6M to $16.6M.
-- **Early warning:** 18% of borrowers who paid late in the first six months went on to default, against 4% of the others.
-- **Checks:** in 20 new random portfolios the model beat the credit score in all 20, and the badly priced loans lost money in all 20 (-1.8% a year on average). With only what a lender knew in January 2024, those loans still returned -2.5%.
+- **Strongest predictors:** credit score, loan-to-value and recent delinquencies.
+- **Ranking power:** the riskiest 20% of loans hold 62% of defaults.
+- **Vehicle class:** sedans default at 7.8% and SUVs at 4.2%, but the credit tiers of their buyers explain most of that gap. The car matters after a default: the lender expects to lose 57% of the balance on a typical electric car and 51% on a typical pickup.
+- **Pricing:** 4% of 2024 loans carried an APR more than a point below the model's break-even rate (with a 3.5% funding cost). They returned -3.9% a year (95% interval -7.0% to -1.1%), against +3.5% for loans above break-even.
+- **Loan-to-value:** the lender does not charge for it, although the risk rises with it. Loans above 120% returned +1.2% a year, against +2.5% for all others. In 39% of them the buyer had added debt from an old car.
+- **Losses:** subprime tiers are 13% of dollars lent and 51% of expected loss. A repeat of the 2006-09 rise in auto delinquency and the 2022 drop in used-car prices would lift expected loss from $11.4M to $16.2M.
+- **Early warning:** 19% of borrowers who paid late in the first six months went on to default, against 3% of the others.
+- **Checks:** in 20 new random portfolios the model beat the credit score in all 20, and the badly priced loans lost money in all 20 (-2.2% a year on average). With only what a lender knew in January 2024, those loans still returned -3.3%.
 
 <!-- results:end -->
 
@@ -96,10 +96,10 @@ in [`src/config.py`](src/config.py). Column definitions are in the
   training-vintage defaults. LGD depends on what the car should be worth by then.
 - **Pricing:** a loan's break-even APR covers funding, servicing, booking cost and
   expected loss. Loans priced more than a point below it are flagged.
-- **Realism:** the report's appendix compares loan sizes, rates, credit tiers, late
-  payments, early payoffs, recoveries and depreciation with published figures from
-  Experian, the Federal Reserve, the CFPB, KBRA, the Bureau of Labor Statistics and
-  iSeeCars.
+- **Realism:** the report's appendix compares loan sizes, down payments, trade-ins,
+  rates, credit tiers, late payments, early payoffs, recoveries and depreciation with
+  published figures from Experian, Edmunds, the Federal Reserve, the CFPB, KBRA, the
+  Bureau of Labor Statistics and iSeeCars.
 
 ## Power BI dashboard
 

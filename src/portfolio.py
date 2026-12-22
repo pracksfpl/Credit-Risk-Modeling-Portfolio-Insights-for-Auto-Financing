@@ -387,13 +387,14 @@ def stress_test(df, recoveries):
 def save_segment_tables(df, payments):
     """Default, loss and return tables that need no model decisions."""
     for column in ["credit_tier", "vehicle_class", "borrower_segment",
-                   "term_months", "vintage"]:
+                   "term_months", "trade_in", "vintage"]:
         table = segment_summary(df, column)
         if column == "credit_tier":
             table = (table.set_index(column).reindex(config.CREDIT_TIERS)
                      .dropna(how="all").reset_index())
         save_table(table, f"segment_{column}")
     save_table(segment_summary(df, ["credit_tier", "risk_band"]), "tier_by_risk_band")
+    save_table(segment_summary(df, ["credit_tier", "trade_in"]), "tier_by_trade_in")
     save_heatmap(df, pd.cut(df["pti_ratio"], PTI_BINS, labels=PTI_LABELS), "pti")
     save_heatmap(df, "ltv_band", "ltv")
     save_table(vintage_curves(df), "vintage_curves")
@@ -439,6 +440,8 @@ def analyze_pricing(df, test, payoff_factor):
         "shortfall": shortfall.sum(),
         "new_share_of_underpriced": new.mean(),
         "high_ltv_loans": int(high_ltv.sum()),
+        "high_ltv_old_debt_share":
+            (df.loc[high_ltv, "trade_in"] == "Negative equity").mean(),
         "high_ltv_return": annual_return(df[high_ltv]),
         "other_ltv_return": annual_return(df[~high_ltv]),
     })
@@ -510,6 +513,7 @@ def analyze_losses(df, test, recoveries, loss_model):
         "test_average_ltv": by_condition["ltv"].mean().to_dict(),
         "test_used_share_of_dollars": (by_condition["loan_amount"].sum()["Used"]
                                        / test["loan_amount"].sum()),
+        "test_recent_car_share": (test["vehicle_age_years"] <= 3).mean(),
         "vintage_p_value": vintage_p_value,
         "stress_base_el": stress_totals["base_el"],
         "stress_el": stress_totals["stressed_el"],

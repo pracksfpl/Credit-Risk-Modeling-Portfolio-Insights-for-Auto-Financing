@@ -1,18 +1,18 @@
 feature,label,importance,lowest,highest
-credit_score,Credit score,0.104526,0.0840703,0.124505
-dti_ratio,Debt-to-income,0.0176209,0.015402,0.0242678
-pti_ratio,Payment-to-income,0.011517,0.00933424,0.0139259
-ltv,Loan-to-value,0.00713901,0.00361349,0.0144484
-employment_type,Employment type,0.00490547,-0.00106648,0.00823984
-employment_length_years,Years at job,0.00314789,0.000630579,0.00592064
-term_months,Loan term,0.00231622,0.00019943,0.00501357
-num_delinquencies_2y,"Delinquencies, last 2 years",0.00194613,-0.00144655,0.00420107
-revolving_utilization,Card utilization,0.00116753,-0.000170521,0.00246344
-home_ownership,Home ownership,0.000944195,-0.00164482,0.00333068
-recent_inquiries,Recent credit inquiries,0.000510814,-0.000110161,0.00148452
-months_underwater,Months underwater,0.000310819,-0.00119373,0.00141143
-vehicle_age_years,Vehicle age,4.98964e-05,-0.000267669,0.000413105
-depreciation_rate,Depreciation rate,5.91557e-06,-0.000179395,0.000276353
-log_income,Annual income (log),4.75054e-06,-0.000420703,0.000339031
-channel,Dealer vs. direct,-5.71465e-05,-0.000911681,0.000438522
-num_open_accounts,Open accounts,-0.000113126,-0.00175783,0.000491338
+credit_score,Credit score,0.100287,0.0863672,0.117113
+ltv,Loan-to-value,0.019083,0.00990423,0.0244725
+num_delinquencies_2y,Recent delinquencies,0.00504802,0.000943381,0.00803176
+dti_ratio,Debt-to-income,0.00445819,0.0027408,0.00780983
+pti_ratio,Payment-to-income,0.00369126,-0.0038918,0.00683436
+employment_type,Employment type,0.00361783,0.00174617,0.0050549
+revolving_utilization,Card utilization,0.00329954,-0.000327396,0.00728225
+months_underwater,Months underwater,0.00121928,-6.05257e-06,0.00290725
+term_months,Loan term,0.00114792,0.000271357,0.001612
+employment_length_years,Years at job,0.00094712,-0.000173204,0.00236151
+recent_inquiries,Recent credit inquiries,0.000376417,9.27152e-05,0.00089374
+depreciation_rate,Depreciation rate,0.000109702,-8.17096e-05,0.000363154
+vehicle_age_years,Vehicle age,6.83925e-05,-0.000837272,0.000756571
+channel,Dealer vs. direct,-1.40933e-05,-0.000368198,0.000157922
+log_income,Annual income (log),-6.13542e-05,-0.000710168,0.000613621
+num_open_accounts,Open accounts,-0.000126071,-0.00255822,0.000954661
+home_ownership,Home ownership,-0.000315771,-0.00257234,0.000958323

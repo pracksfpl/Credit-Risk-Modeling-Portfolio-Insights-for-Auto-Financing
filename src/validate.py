@@ -10,6 +10,7 @@ from src import config, finance
 
 VALID_DPD = {0, 30, 60, 90}
 VALID_TERMS = {36, 48, 60, 72, 84}
+VALID_TRADE_INS = {"No trade-in", "Positive equity", "Negative equity"}
 
 
 def validate_tables(tables):
@@ -42,6 +43,8 @@ def validate_tables(tables):
     check(borrowers["credit_score"].dropna().between(300, 850).all(),
           "credit score outside 300-850")
     check((loans["loan_amount"] > 0).all(), "loan amount must be positive")
+    check((loans["down_payment"] >= 0).all(), "negative down payment")
+    check(loans["trade_in"].isin(VALID_TRADE_INS).all(), "unexpected trade-in type")
     check(loans["term_months"].isin(VALID_TERMS).all(), "unexpected loan term")
     check(loans["apr"].between(0, 0.36).all(), "APR outside 0-36%")
     check((loans["lender_apr"] >= loans["apr"]).all(),

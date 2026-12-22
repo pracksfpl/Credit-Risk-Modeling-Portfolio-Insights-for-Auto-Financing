@@ -1,23 +1,23 @@
 term,label,odds_ratio,ci_low,ci_high,p_value
-credit_score_missing,No credit score on file,3.2788,1.64035,6.55383,0.000777887
-employment_type_Gig/Contract,Gig/Contract (vs. Salaried),1.87076,1.29138,2.71009,0.000925759
-ltv,Loan-to-value,1.67856,1.35176,2.08436,2.75494e-06
-dti_ratio,Debt-to-income,1.44298,1.27393,1.63446,8.01241e-09
-home_ownership_Own,Own (vs. Mortgage),1.42276,1.06543,1.89994,0.0168724
-pti_ratio,Payment-to-income,1.33525,1.18504,1.50449,2.0527e-06
-employment_type_Self-Employed,Self-Employed (vs. Salaried),1.32353,0.973758,1.79894,0.0734326
-term_months,Loan term,1.29904,1.09435,1.54203,0.00278518
-employment_type_Hourly,Hourly (vs. Salaried),1.2662,1.01164,1.58482,0.0393024
-home_ownership_Rent,Rent (vs. Mortgage),1.12863,0.914528,1.39285,0.259548
-depreciation_rate,Depreciation rate,1.12327,0.932182,1.35353,0.221773
-num_delinquencies_2y,"Delinquencies, last 2 years",1.09257,1.01311,1.17827,0.0215663
-channel_Direct,Direct (vs. Dealer),1.08566,0.878234,1.34207,0.447423
-log_income,Annual income (log),1.07235,0.933229,1.23221,0.324496
-revolving_utilization,Card utilization,1.05273,0.931995,1.18911,0.408335
-recent_inquiries,Recent credit inquiries,1.03631,0.954138,1.12556,0.397466
-vehicle_age_years,Vehicle age,1.00152,0.856046,1.17172,0.984835
-num_open_accounts,Open accounts,0.963111,0.873608,1.06178,0.450075
-months_underwater,Months underwater,0.863743,0.693175,1.07628,0.191885
-employment_length_years,Years at job,0.846674,0.759852,0.943416,0.00256833
-employment_type_Retired,Retired (vs. Salaried),0.665527,0.378755,1.16943,0.156846
-credit_score,Credit score,0.465505,0.389444,0.556421,4.44945e-17
+employment_type_Gig/Contract,Gig/Contract (vs. Salaried),2.16841,1.46528,3.20894,0.000108651
+ltv,Loan-to-value,1.57957,1.22516,2.0365,0.00042124
+employment_type_Self-Employed,Self-Employed (vs. Salaried),1.44443,1.06154,1.96544,0.0192851
+credit_score_missing,No credit score on file,1.40637,0.494049,4.00339,0.522892
+employment_type_Hourly,Hourly (vs. Salaried),1.36086,1.07925,1.71595,0.00919538
+num_delinquencies_2y,Recent delinquencies,1.18643,1.10024,1.27936,8.87966e-06
+pti_ratio,Payment-to-income,1.15519,0.970539,1.37497,0.104493
+dti_ratio,Debt-to-income,1.14553,1.01003,1.2992,0.0343953
+revolving_utilization,Card utilization,1.1283,0.992784,1.28232,0.0644536
+home_ownership_Own,Own (vs. Mortgage),1.1278,0.819421,1.55223,0.460545
+months_underwater,Months underwater,1.12096,0.893633,1.40611,0.323428
+term_months,Loan term,1.08105,0.915402,1.27668,0.358425
+employment_type_Retired,Retired (vs. Salaried),1.05192,0.622391,1.77788,0.85006
+recent_inquiries,Recent credit inquiries,1.01658,0.933051,1.10758,0.707011
+home_ownership_Rent,Rent (vs. Mortgage),1.0117,0.811137,1.26185,0.917823
+depreciation_rate,Depreciation rate,1.00597,0.834548,1.21261,0.950199
+log_income,Annual income (log),0.965729,0.781501,1.19339,0.746765
+vehicle_age_years,Vehicle age,0.95982,0.820932,1.12221,0.607091
+num_open_accounts,Open accounts,0.959054,0.865343,1.06291,0.425496
+channel_Direct,Direct (vs. Dealer),0.941823,0.750882,1.18132,0.604106
+employment_length_years,Years at job,0.906584,0.810452,1.01412,0.0863772
+credit_score,Credit score,0.474888,0.39767,0.567099,1.95529e-16

@@ -393,11 +393,11 @@ def vehicle_slide(deck, r):
     electric, pickup = vehicles.loc["Electric"], vehicles.loc["Pickup"]
     slide = new_slide(
         deck, "Vehicle class mostly shows who buys the car",
-        "Compacts and sedans default more than twice as often as SUVs. That looks like a "
+        "Compacts and sedans default almost twice as often as SUVs. That looks like a "
         "vehicle effect, but their buyers have weaker credit. The orange bars give every "
-        "loan the average default rate of its credit tier, and they match the actual "
-        "rates. The car matters after a default: electric cars lose value fastest, so "
-        "the lender gets less back.")
+        "loan the average default rate of its credit tier, and they come close to the "
+        "actual rates. The car matters after a default: electric cars lose value "
+        "fastest, so the lender gets less back.")
     add_text(slide, (0.6, 1.7, 8.4, 0.45), ["24-month default rate by vehicle class"],
              size=18, bold=True)
     add_bar_chart(slide, (0.5, 2.15, 8.9, 4.6), list(vehicles.index),
@@ -617,7 +617,8 @@ def ltv_slide(deck, r):
         deck, "The APR ignores loan-to-value, but the risk does not",
         "A bigger loan against the same car defaults more often and loses more when "
         "it does. The simulated lender does not price for that. I built it this way; "
-        "the point is that the method finds the gap.")
+        "the point is that the method finds the gap. If asked why the APR still rises a "
+        "little: more of the loans with a high loan-to-value are for used cars.")
     for left, tier in [(0.5, "Prime"), (6.9, "Subprime")]:
         rows = table[table["credit_tier"] == tier]
         add_text(slide, (left + 0.1, 1.7, 5.8, 0.45), [f"{tier} loans"], size=18,
@@ -627,8 +628,10 @@ def ltv_slide(deck, r):
                        "Break-even APR": rows["avg_break_even_apr"]})
     add_text(slide, (0.6, 5.8, 12.1, 0.95), [
         f"Loans above 120% loan-to-value returned {signed_pct(pr['high_ltv_return'])} "
-        f"a year, against {signed_pct(pr['other_ltv_return'])} for all others. Raise "
-        "the APR with loan-to-value, or require more money down."], size=18)
+        f"a year, against {signed_pct(pr['other_ltv_return'])} for all others. In "
+        f"{pct(pr['high_ltv_old_debt_share'], 0)} of them the buyer had added debt from "
+        "an old car. Raise the APR with loan-to-value, or require more money down."],
+        size=18)
     add_footnote(slide, "Average rates by loan-to-value band, all three vintages.")
 
 
@@ -800,7 +803,7 @@ def benchmark_slide(deck, r):
              "Used, published"], *benchmark_rows(r)]
     add_table(slide, (0.6, 1.7, 12.1, 4.9), rows, [2, 1, 1, 1, 1], size=16)
     add_footnote(slide, "Published: Experian, State of the Automotive Finance Market, "
-                        "Q4 2024 (loans only, no leases).")
+                        "Q4 2024 (loans only, no leases). Down payments: Edmunds, Q4 2024.")
 
 
 def performance_slide(deck, r):
@@ -820,7 +823,7 @@ def performance_slide(deck, r):
 
 def fairness_slide(deck, r):
     ages = r.tables["fair_lending_age"]
-    young = ages.iloc[0]
+    low = ages.loc[ages["not_reviewed_ratio"] < 0.80, "age_band"]
     slide = new_slide(
         deck, "Appendix: accurate at every age, but the review flag lands unevenly",
         "Backup slide for fair-lending questions. Impact ratio = a group's share "
@@ -837,8 +840,8 @@ def fairness_slide(deck, r):
               [1.1, 0.9, 1.5, 1.3, 1.3, 1.1, 1, 1.1], size=16)
     add_bullets(slide, (0.6, 4.8, 12.1, 2.0), [
         "Predicted rates are within the margin of error of actual rates in every band",
-        f"Review rule: catches {pct(1 - young['not_reviewed'], 0)} of borrowers under "
-        "25, so its impact ratio is below the 0.80 warning line",
+        f"Review rule: the impact ratio of the {join_words(low)} bands is below the 0.80 "
+        "warning line",
         "Repricing loans over a point below break-even: reaches "
         f"{pct(1 - ages['not_repriced'].max(), 0)} to "
         f"{pct(1 - ages['not_repriced'].min(), 0)} of every band",

@@ -37,13 +37,14 @@ def test_lower_auction_prices_raise_the_loss(recoveries):
 
 def test_position_at_default():
     """A 0% loan of $24,000 over 48 months that defaults in month 15 has made 12
-    payments of $500. A two-year-old SUV has lost 10.4% a year by then."""
+    payments of $500. A two-year-old SUV loses 10.4% a year, less 3% inflation."""
     loan = pd.DataFrame({"loan_amount": [24_000.0], "apr": [0.0], "term_months": [48],
                          "market_value": [20_000.0], "vehicle_class": ["SUV"],
                          "vehicle_age_years": [2]})
     balance, ltv = position_at_default(loan, 15)
     assert balance[0] == pytest.approx(18_000)
-    assert ltv[0] == pytest.approx(18_000 / (20_000 * (1 - 0.104) ** 1.25))
+    value = 20_000 * ((1 - 0.104) * 1.03) ** 1.25
+    assert ltv[0] == pytest.approx(18_000 / value)
 
 
 def test_rate_from_tier_ignores_the_vehicle():

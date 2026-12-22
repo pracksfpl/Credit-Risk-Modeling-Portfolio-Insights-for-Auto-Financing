@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 
 from src import config, finance
-from src.generate_data import score_to_tier
 from src.validate import validate_tables
 
 TARGET = "default_24m"
@@ -47,6 +46,7 @@ AGE_PROXIES = ["credit_history_years", "first_time_buyer"]
 #       months_underwater (high variance inflation factors)
 #   vehicle_class and condition (new or used) - depreciation_rate is calculated from
 #       the class and age of the car, so a regression cannot tell their effects apart
+#   trade_in and mileage - work through ltv and vehicle_age_years
 
 
 def load_raw():
@@ -130,9 +130,8 @@ def build_features(tables):
     df["down_payment_pct"] = df["down_payment"] / (df["loan_amount"] + df["down_payment"])
     vclass = df["vehicle_class"].to_numpy()
     age = df["vehicle_age_years"].to_numpy()
-    # Share of value the guide expects the car to lose over the next year.
-    df["depreciation_rate"] = 1 - (finance.retention(vclass, age + 1)
-                                   / finance.retention(vclass, age))
+    # Share of its value the car is expected to lose over the next year.
+    df["depreciation_rate"] = 1 - finance.projected_value(1, vclass, age, 12)
     value_24 = finance.projected_value(df["market_value"], vclass, age, 24)
     balance_24 = finance.remaining_balance(df["loan_amount"], df["apr"],
                                            df["term_months"], 24)
@@ -154,7 +153,7 @@ def build_features(tables):
 
     # Reporting groups
     df["vintage"] = pd.to_datetime(df["origination_date"]).dt.year
-    df["credit_tier"] = score_to_tier(df["credit_score"].to_numpy())
+    df["credit_tier"] = finance.score_to_tier(df["credit_score"].to_numpy())
     df["borrower_segment"] = assign_segment(df)
     return df
 

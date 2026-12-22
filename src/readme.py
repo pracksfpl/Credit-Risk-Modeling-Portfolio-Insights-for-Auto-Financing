@@ -23,8 +23,8 @@ def results_block(r):
         f"- **Ranking power:** the riskiest 20% of loans hold "
         f"{pct(r.test['top_two_decile_capture'], 0)} of defaults.",
         f"- **Vehicle class:** sedans default at {pct(default['Sedan'])} and SUVs at "
-        f"{pct(default['SUV'])}, but the credit tiers of their buyers explain almost all "
-        f"of that gap. The car matters after a default: the lender expects to lose "
+        f"{pct(default['SUV'])}, but the credit tiers of their buyers explain most of "
+        f"that gap. The car matters after a default: the lender expects to lose "
         f"{pct(loss['Electric'], 0)} of the balance on a typical electric car and "
         f"{pct(loss['Pickup'], 0)} on a typical pickup.",
         f"- **Pricing:** {pct(pr['reprice_share'], 0)} of 2024 loans carried an APR "
@@ -33,9 +33,11 @@ def results_block(r):
         f"{signed_pct(pr['reprice_return'])} a year (95% interval {signed_pct(low)} to "
         f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for loans above "
         f"break-even.",
-        f"- **Loan-to-value:** the APR does not rise with it, although the risk does. "
-        f"Loans above 120% returned {signed_pct(pr['high_ltv_return'])} a year, "
-        f"against {signed_pct(pr['other_ltv_return'])} for all others.",
+        f"- **Loan-to-value:** the lender does not charge for it, although the risk rises "
+        f"with it. Loans above 120% returned {signed_pct(pr['high_ltv_return'])} a year, "
+        f"against {signed_pct(pr['other_ltv_return'])} for all others. In "
+        f"{pct(pr['high_ltv_old_debt_share'], 0)} of them the buyer had added debt from an "
+        f"old car.",
         f"- **Losses:** subprime tiers are "
         f"{pct(p['subprime_share_of_originations'], 0)} of dollars lent and "
         f"{pct(p['subprime_share_of_expected_loss'], 0)} of expected loss. A repeat of "

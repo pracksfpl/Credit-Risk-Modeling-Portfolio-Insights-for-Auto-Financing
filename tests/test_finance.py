@@ -39,6 +39,7 @@ def test_depreciation_slows_down_with_age():
 
 
 def test_projected_value_continues_from_the_price_paid():
-    """A one-year-old SUV bought for $30,000 loses 10.4% over the next year."""
+    """A one-year-old SUV bought for $30,000 loses 10.4% over the next year, and prices
+    rise 3%."""
     assert finance.projected_value(30_000, "SUV", 1, 0) == pytest.approx(30_000)
-    assert finance.projected_value(30_000, "SUV", 1, 12) == pytest.approx(26_880)
+    assert finance.projected_value(30_000, "SUV", 1, 12) == pytest.approx(26_880 * 1.03)

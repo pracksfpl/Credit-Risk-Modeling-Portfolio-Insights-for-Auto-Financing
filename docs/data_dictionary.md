@@ -31,8 +31,8 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | condition | New or Used |
 | model_year | Model year |
 | vehicle_age_years | Age at origination |
-| mileage | Odometer at origination |
-| msrp | Original sticker price, $ |
+| mileage | Odometer at origination (**not** a model input: it moves with vehicle age) |
+| msrp | Sticker price when new, in dollars of the origination year |
 | market_value | Value at origination, $ (collateral) |
 
 ## loans.csv
@@ -42,8 +42,9 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | loan_id, borrower_id, vehicle_id | Keys |
 | origination_date | First day of the origination month |
 | channel | Dealer or Direct |
+| trade_in | No trade-in, Positive equity (the old car was worth more than the debt on it) or Negative equity (the difference was added to this loan). **Not** a model input: it works through ltv |
 | loan_amount | Amount financed, $ |
-| down_payment | Cash plus trade-in applied, $ |
+| down_payment | Paid up front: cash plus any equity in the traded-in car, $ |
 | term_months | 36, 48, 60, 72 or 84 |
 | apr | Annual percentage rate the borrower pays (decimal; 0 for promotional loans) |
 | lender_apr | Rate the lender earns. Equal to apr, except on 0% loans, where the carmaker pays the difference |
@@ -81,7 +82,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | dti_ratio | (existing_monthly_debt + monthly_payment) / monthly income |
 | ltv | loan_amount / market_value |
 | down_payment_pct | down_payment / (loan_amount + down_payment) |
-| depreciation_rate | Expected share of value lost over the next year |
+| depreciation_rate | Expected share of value lost over the next year, in dollars |
 | projected_ltv_24m | Scheduled balance / projected value at month 24 |
 | months_underwater | Months where scheduled balance exceeds projected value |
 | default_24m | **Target**: 90+ days past due within 24 months |

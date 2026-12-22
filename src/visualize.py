@@ -300,7 +300,7 @@ def return_by_margin():
 
 
 def ltv_pricing():
-    """The APR stays flat as loan-to-value rises, but the break-even APR does not."""
+    """The APR barely moves as loan-to-value rises, but the break-even APR climbs."""
     table = load_table("return_by_tier_ltv")
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     for ax, tier in zip(axes, ["Prime", "Subprime"]):

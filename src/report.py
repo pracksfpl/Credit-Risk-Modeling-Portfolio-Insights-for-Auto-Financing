@@ -9,7 +9,7 @@ from src.features import CATEGORICAL_FEATURES, NUMERIC_FEATURES
 from src.generate_data import MAX_DTI, MAX_PTI
 from src.markdown_pdf import markdown_to_pdf
 from src.results import (bands_for_tier, benchmark_rows, count, in_redraws,
-                         join_words, leading_vintage, load_results, money, pct,
+                         join_words, load_results, money, pct,
                          performance_rows, redraw_rows, return_with_interval,
                          signed_pct, underpriced_grid)
 from src.robustness import REDRAWS
@@ -29,7 +29,7 @@ CAPTIONS = {
     "feature_importance": "Permutation importance, top ten features.",
     "return_by_tier_band": "Risk-adjusted return by credit tier and model risk band.",
     "return_by_margin": "Expected and realized return by pricing margin.",
-    "ltv_pricing": "The APR stays flat as loan-to-value rises; break-even does not.",
+    "ltv_pricing": "The APR barely moves as loan-to-value rises; break-even climbs.",
     "redraw_returns": "Pricing results in this portfolio and in the redraws.",
     "dashboard_overview": "The Portfolio Overview page. A preview drawn in Python from "
                           "the dashboard's layout and data, not a Power BI screenshot.",
@@ -43,6 +43,10 @@ REFERENCES = {
     "9-11, 15-16, 19-20, 28, 32-33, 41, 43, 46-47, 53 and 54. [experian.com](https://"
     "experian.com/content/dam/noindex/na/us/automotive/finance-trends/2024/"
     "experian-safm-q4-2024.pdf)",
+    "negative equity": "Consumer Financial Protection Bureau, \"Negative Equity in Auto "
+    "Lending,\" June 2024, pages 2, 13, 14 and 16. [consumerfinance.gov](https://files."
+    "consumerfinance.gov/f/documents/cfpb_negative-equity-in-auto-lending-report_"
+    "2024-06.pdf)",
     "experian rates": "Experian, \"Bad Credit Car Loan Rates for November 2024\" "
     "(average rates by credit tier, second quarter of 2024). [experian.com](https://"
     "www.experian.com/blogs/ask-experian/bad-credit-car-loan-interest-rates/)",
@@ -67,6 +71,12 @@ REFERENCES = {
     "NCUA, \"Interagency Policy Statement on Allowances for Credit Losses.\" "
     "[federalreserve.gov](https://www.federalreserve.gov/frrs/guidance/"
     "interagency-policy-statement-on-allowances-for-credit-losses.htm)",
+    "edmunds": "Auto Remarketing, \"Edmunds: Down Payments for Financed Used Cars Edge "
+    "Higher in Q4,\" January 3, 2025. [autoremarketing.com](https://www.autoremarketing."
+    "com/subprime/edmunds-down-payments-for-financed-used-cars-edge-higher-in-q4/)",
+    "experian used": "Experian, \"Special Report: Inside the Used Vehicle Finance "
+    "Market,\" January 21, 2025. [experian.com](https://www.experian.com/blogs/insights/"
+    "auto-special-report-inside-the-used-vehicle-finance-market/)",
     "new york fed": "Federal Reserve Bank of New York, \"Household Debt Balances "
     "Continue Steady Increase; Delinquency Transition Rates Remain Elevated for Auto "
     "and Credit Cards,\" press release, February 13, 2025. [newyorkfed.org](https://"
@@ -94,6 +104,9 @@ REFERENCES = {
     "iseecars": "iSeeCars, \"The Top 25 Cars That Hold Their Value Best - and the 25 "
     "Worst,\" 2025 figures. [iseecars.com](https://www.iseecars.com/cars-that-hold-their-"
     "value-study)",
+    "cpi": "U.S. Bureau of Labor Statistics, Consumer Price Index for All Urban Consumers, "
+    "series CPIAUCNS, December 2014 and December 2024. [fred.stlouisfed.org](https://fred."
+    "stlouisfed.org/data/CPIAUCNS.txt)",
 }
 
 
@@ -116,6 +129,7 @@ def cite(source):
 def summary_section(r):
     p, pr, c = r.portfolio, r.pricing, r.champion
     drivers = join_words(label.lower() for label in r.importance["label"].head(3))
+    typical = r.redraws.loc["reprice_return", "average"]
     return f"""## Summary
 
 This project builds a model that estimates the chance an auto loan defaults
@@ -131,8 +145,8 @@ tuned to published US figures.
   {r.benchmark['auc']:.3f} for the score. The riskiest 20% of loans hold
   {pct(r.test['top_two_decile_capture'], 0)} of all defaults. The strongest predictors
   are {drivers}.
-- **Vehicle class mostly shows who buys the car.** Compacts and sedans default more
-  than twice as often as SUVs, but mainly because buyers with weaker credit choose them.
+- **Vehicle class mostly shows who buys the car.** Compacts and sedans default almost
+  twice as often as SUVs, but mainly because buyers with weaker credit choose them.
 - **Losses are concentrated.** Expected loss is {money(p['expected_loss'])}
   ({pct(p['el_rate'])} of dollars lent). Subprime and deep subprime are
   {pct(p['subprime_share_of_originations'], 0)} of lending and
@@ -141,11 +155,14 @@ tuned to published US figures.
 - **Some loans are priced too low for their risk.** {pct(pr['reprice_share'], 0)} of
   2024 loans carried an APR more than a point below the model's break-even rate. They
   returned {signed_pct(pr['reprice_return'])} a year, against
-  {signed_pct(pr['priced_return'])} for the loans above break-even.
+  {signed_pct(pr['priced_return'])} for the loans above break-even. That loss is larger
+  than usual: over {REDRAWS} new random portfolios it averages {signed_pct(typical)}.
 - **The APR ignores loan-to-value, but the risk does not.** Loans above 120% returned
   {signed_pct(pr['high_ltv_return'])} a year, against
-  {signed_pct(pr['other_ltv_return'])} for all others.
-- **The conclusions are not luck.** I repeated the analysis on {REDRAWS} new random
+  {signed_pct(pr['other_ltv_return'])} for all others. In
+  {pct(pr['high_ltv_old_debt_share'], 0)} of them the buyer had added debt from an old
+  car.
+- **The conclusions are not luck.** I repeated the analysis on those {REDRAWS} new
   portfolios. The model beat the credit score in {in_redraws(r, "lead_over_score > 0")},
   and loans priced more than a point too low lost money in
   {in_redraws(r, "reprice_return < 0")} (section 12).
@@ -189,15 +206,19 @@ column, and `python run_pipeline.py` rebuilds the data and every result in this 
 - Credit scores follow the published share of auto loans in each credit tier
   {cite('experian')}. Borrowers with more income and a longer credit history tend to
   score higher.
-- Buyers with weaker credit choose used cars, compacts and sedans more often. Vehicle
-  class has no effect of its own on default, but some classes lose value faster.
+- Every buyer has a type of car and a budget. The lender caps the new payment at
+  {pct(MAX_PTI, 0)} and total debt at {pct(MAX_DTI, 0)} of gross monthly income, and
+  buyers who cannot afford the car they want settle for an older one. Weaker credit goes
+  with smaller budgets, so these buyers choose used cars, compacts and sedans more often.
+- Vehicle class has no effect of its own on default, but some classes lose value faster.
+- The loan covers the price, sales tax, fees and any debt left on a traded-in car, less
+  the down payment. The share of buyers who trade in a car, and how much they still owe
+  on it, follow a study by the CFPB {cite('negative equity')}.
 - APRs start from published averages by credit tier for new and used cars
   {cite('experian rates')}, then vary with loan length and origination year. Some
   new-car loans carry a 0% promotional rate, and the carmaker pays the lender the
-  interest it gives up.
-- The lender caps the new payment at {pct(MAX_PTI, 0)} and total debt at
-  {pct(MAX_DTI, 0)} of gross monthly income. Buyers over a limit pick a cheaper car.
-  Borrowers with thin credit files have no score, so they are priced as near prime.
+  interest it gives up. Borrowers with thin credit files have no score, so they are
+  priced as near prime.
 - Each month a loan can stay current, fall 30, 60 or 90+ days behind, catch up, or be
   paid off early. Income shocks such as a job loss and negative equity push loans toward
   default, plus random noise that no model can see.
@@ -209,9 +230,9 @@ Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
 formula, gaps in payment histories, that every payment reconciles with the balance
 and that every default has a recovery record.
 
-**Is it realistic?** I tuned the simulation until loan sizes, rates, late payments,
-early payoffs and recoveries came close to published US figures. Appendix A shows the
-comparison.
+**Is it realistic?** I tuned the simulation until loan sizes, down payments, rates, late
+payments, early payoffs and recoveries came close to published US figures. Appendix A
+shows the comparison.
 
 > Because the data is simulated, the model is partly recovering relationships I
 > built in. The results show that the method works end to end; they are not
@@ -243,19 +264,23 @@ The two depreciation features combine each loan's amortization schedule with a s
 residual value guide that I built from published studies (appendix A). In that guide a
 new SUV loses {pct(suv['year_1'], 0)} of its value in the first year and
 {pct(suv['years_2_to_7'], 0)} in each of the next six. A new electric car loses
-{pct(electric['year_1'], 0)} and {pct(electric['years_2_to_7'], 0)}.
+{pct(electric['year_1'], 0)} and {pct(electric['years_2_to_7'], 0)}. These figures are
+adjusted for inflation but loan balances are not, so I add {pct(config.INFLATION, 0)} a
+year back when I project what a car will be worth.
 
 The final models use {len(NUMERIC_FEATURES)} numeric and
 {len(CATEGORICAL_FEATURES)} categorical features. I left some out on purpose:
 
 - **Age**, because it is protected under the Equal Credit Opportunity Act.
-- **Credit history length and first-time buyer**, because they move with age and
-  hardly made the model more accurate (section 11).
+- **Credit history length and first-time buyer**, because they move with age and did not
+  make the model more accurate (section 11).
 - **APR**, because the lender sets it from its own view of risk, so using it to
   predict risk would be circular.
 - **Vehicle class and new or used**, because the depreciation rate is calculated from
   the class and age of the car. With all of them in the model, a regression could not
   tell their effects apart.
+- **Mileage and trade-in**, because mileage follows the age of the car, and a trade-in
+  matters through the loan-to-value.
 - **Down payment %, loan amount and projected LTV at month 24**, because they
   duplicated other features. The largest variance inflation factor left is
   {r.tables['vif']['vif'].max():.1f}.
@@ -268,7 +293,10 @@ def exploration_section(r):
     underwater = r.vehicles["avg_months_underwater"]
     worst, best = underwater.idxmax(), underwater.idxmin()
     terms = r.tables["segment_term_months"].set_index("term_months")
-    worst_vintage, since = leading_vintage(r)
+    trade_ins = r.tables["segment_trade_in"].set_index("trade_in")
+    owed, equity = trade_ins.loc["Negative equity"], trade_ins.loc["Positive equity"]
+    prime = r.tables["tier_by_trade_in"].set_index(["credit_tier", "trade_in"]).loc[
+        "Prime", "default_rate"]
     return f"""## 4. Exploring the data
 
 {figure("default_by_group")}
@@ -290,6 +318,15 @@ pays down. On average, {worst.lower()} loans are projected to be underwater for
 {underwater[worst]:.0f} months, against {underwater[best]:.0f} months for
 {best.lower()} loans.
 
+Some buyers start out behind. {pct(owed['loans'] / r.portfolio['loans'], 0)} still owed
+more on their old car than it was worth, and added the difference to the new loan.
+{pct(owed['default_rate'])} of them defaulted, against {pct(equity['default_rate'])} of
+buyers whose old car was worth more than the debt on it. Weaker credit is only part of the
+reason, because the gap is also there among prime borrowers alone
+({pct(prime['Negative equity'])} against {pct(prime['Positive equity'])}). The old debt
+also raises the loan-to-value, to {pct(owed['avg_ltv'], 0)} on average against
+{pct(equity['avg_ltv'], 0)}.
+
 {figure("negative_equity")}
 
 **Loan length.** Longer loans default more often:
@@ -300,10 +337,10 @@ reason, because borrowers with better credit choose shorter loans (average score
 
 **Vintages.** The 2022, 2023 and 2024 vintages defaulted at
 {pct(vintage.loc[2022])}, {pct(vintage.loc[2023])} and {pct(vintage.loc[2024])}.
-The {worst_vintage} loans ran highest from month {since} on, as the simulation
-intends. One portfolio is not quite enough to prove the difference (chi-square test,
-p = {r.portfolio['vintage_p_value']:.3f}), but {worst_vintage} was also the worst year in
-{in_redraws(r, f"worst_vintage == {worst_vintage}")} redraws in section 12.
+I simulated 2022 as slightly riskier, but a difference that small is lost in the noise of
+one portfolio (chi-square test, p = {r.portfolio['vintage_p_value']:.2f}). In section 12 I
+redraw the portfolio {REDRAWS} times, and 2022 is the worst year in
+{in_redraws(r, "worst_vintage == 2022")}.
 
 {figure("vintage_curves")}
 """
@@ -316,7 +353,7 @@ def vehicle_text(r):
              pct(row.rate_from_tier)] for row in vehicles.itertuples()]
     gap = (vehicles["default_rate"] - vehicles["rate_from_tier"]).abs().max()
     return f"""**Vehicle class looks like a driver of default, but it mostly shows who buys
-the car.** Compacts and sedans default more than twice as often as SUVs, but their buyers
+the car.** Compacts and sedans default almost twice as often as SUVs, but their buyers
 have the lowest credit scores. To separate the two, I gave every loan the average default
 rate of its credit tier (last column). The borrowers' tiers alone reproduce every class's
 default rate to within {gap * 100:.1f} points:
@@ -395,10 +432,9 @@ def results_section(r):
 {table(["Model", "AUC", "95% CI", "KS", "PR-AUC", "Brier"], rows)}
 
 The logistic regression's AUC is higher than the credit score's by {versus_score} (95%
-bootstrap interval). Its lead over the random forest is too small to be sure of
-({versus_forest}). The forest was at a disadvantage anyway: I simulated risk mostly as a
-sum of separate effects, which suits a logistic regression. On real loans the order could
-reverse.
+bootstrap interval), and higher than the random forest's by {versus_forest}. The forest
+was at a disadvantage, though: I simulated risk mostly as a sum of separate effects, which
+suits a logistic regression. On real loans the order could reverse.
 
 {figure("roc_pr_curves")}
 
@@ -441,9 +477,11 @@ def predictor_section(r):
                for row in r.odds[~r.odds["typical"]].itertuples()]
     verdict = ("Every effect here falls within the range of those redraws."
                if not unusual else
-               "Most effects fall within the range of those redraws. The exceptions are "
+               "Most effects fall within the range of those redraws, but not "
                f"{join_words(unusual)}: a small p-value does not mean the size is right.")
-    first, second, third = r.importance["label"].str.lower().head(3)
+    first, *others = r.importance["label"].str.lower().head(3)
+    forest = r.tables["importance_forest"]["label"].str.lower()
+    pti_p_value = r.tables["odds_ratios"].set_index("term").loc["pti_ratio", "p_value"]
     return f"""## 7. What predicts default
 
 Permutation importance measures how much AUC drops when one feature is shuffled. I
@@ -451,9 +489,9 @@ measured it on loans the model had not seen, the five held-out folds and the 202
 vintage, and averaged the six results. One group alone has too few defaults to rank
 the smaller effects.
 
-{first.capitalize()} matters most by far in both models, followed by {second} and
-{third}. The black lines of the smaller effects overlap, so their exact order is
-uncertain.
+{first.capitalize()} matters most by far in both models. Next come {join_words(others)} in
+the logistic regression, and {join_words(forest.iloc[1:3])} in the forest. The black lines
+of the smaller effects overlap, so their exact order is uncertain.
 
 {figure("feature_importance")}
 
@@ -470,11 +508,13 @@ I tested {tested} effects, so about {tested * 0.05:.0f} would pass p < 0.05 by l
 alone. The last column is a stronger check: it averages the same regression over
 {REDRAWS} new random portfolios (section 12). {verdict}
 
-Three of the features I engineered (LTV, DTI and PTI) add to the credit score. The
-depreciation rate adds little: its odds ratio of {odds['depreciation_rate']:.2f} is not
-significant here, and averages
-{r.redraws.loc['odds_depreciation_rate', 'average']:.2f} in the redraws. The car matters
-more after a default, when it decides how much the lender gets back (section 8).
+Of the features I engineered, LTV and DTI add to the credit score. PTI is not significant
+here (p = {pti_p_value:.2f}), partly because it shares the monthly payment with DTI, but
+its odds ratio was above 1 in {in_redraws(r, "odds_pti_ratio > 1")} redraws. The
+depreciation rate adds almost nothing: its odds ratio is {odds['depreciation_rate']:.2f}
+here and averages {r.redraws.loc['odds_depreciation_rate', 'average']:.2f} in the redraws.
+The car matters more after a default, when it decides how much the lender gets back
+(section 8).
 """
 
 
@@ -506,19 +546,19 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 {table(["Vehicle class", "LTV at origination", "Expected LTV at default",
         "Average LGD"], lgd_rows)}
 
-Here the depreciation rate matters. Electric cars start with the lowest LTV, but lose
-value so fast that they end up with the highest. So if a typical electric-car loan
-defaults, the lender expects to lose {pct(electric['lgd'], 0)} of the balance, against
-{pct(pickup['lgd'], 0)} on a typical pickup loan.
+Here the depreciation rate matters. Electric-car loans start with a low LTV, but the cars
+lose value so fast that these loans end up with the highest one. So if a typical
+electric-car loan defaults, the lender expects to lose {pct(electric['lgd'], 0)} of the
+balance, against {pct(pickup['lgd'], 0)} on a typical pickup loan.
 
 Across the portfolio, expected loss is {money(p['expected_loss'])}
 ({pct(p['el_rate'], 2)} of dollars lent).
 
 **Back-test.** For the 2024 loans the method predicted
 {money(p['test_predicted_loss'])} of losses, and {money(p['test_actual_loss'])} actually
-occurred. The prediction is at the top of the margin of error (95% interval for the
-actual figure: {money(low)} to {money(high)}). Section 12 shows why: the method learned
-from the riskier 2022-2023 loans, so it leans high.
+occurred. The prediction is within the margin of error (95% interval for the actual
+figure: {money(low)} to {money(high)}). Section 12 shows that the method usually predicts
+too much, because it learned from the riskier 2022-2023 loans.
 
 {table(["Credit tier", "Loans", "Predicted default", "Actual default",
         "Predicted loss", "Actual loss"], backtest)}
@@ -548,7 +588,8 @@ def return_text(r):
              pct(row.share_of_originations, 0), pct(row.share_of_expected_loss, 0),
              pct(row.avg_apr), signed_pct(row.annual_return)]
             for name, row in r.tiers.iterrows()]
-    subprime, super_prime = r.tiers.loc["Subprime"], r.tiers.loc["Super Prime"]
+    returns, subprime = r.tiers["annual_return"], r.tiers.loc["Subprime"]
+    deep = r.tiers.loc["Deep Subprime"]
     prime = bands_for_tier(r, "Prime")
     first, last = prime.iloc[0], prime.iloc[-1]
     return f"""## 9. Pricing
@@ -560,10 +601,14 @@ balance.
 {table(["Credit tier", "Loans", "Default rate", "Share of dollars lent",
         "Share of expected loss", "Avg APR", "Annual return"], rows)}
 
-Subprime loans carry a large share of the loss but earn the best return, because APRs
-averaging {pct(subprime['avg_apr'])} more than cover it. Super prime loans earn only
-{signed_pct(super_prime['annual_return'])}: competitive rates leave almost no margin over
-the cost of funds.
+Subprime loans carry a large share of the loss but still returned
+{signed_pct(returns['Subprime'])} a year, against {signed_pct(returns['Prime'])} for prime
+loans, because APRs averaging {pct(subprime['avg_apr'])} more than cover it. That stops
+working one tier down: {pct(deep['default_rate'], 0)} of deep subprime loans defaulted, and
+an average APR of {pct(deep['avg_apr'])} left a return of only
+{signed_pct(returns['Deep Subprime'])}. Super prime loans earned
+{signed_pct(returns['Super Prime'])}: competitive rates leave almost no margin over the
+cost of funds.
 
 Tier alone hides risk, though. Within prime, loans in model band {first['risk_band']}
 returned {signed_pct(first['annual_return'])} a year, while band {last['risk_band']}
@@ -659,8 +704,9 @@ defaulted. Bringing every loan up to break-even would have taken
 
 **Can the break-even rate be trusted?** Realized returns rise steadily with the gap
 between a loan's APR and its break-even APR, and land close to what the model expected.
-Near break-even they were slightly better, because the model predicts a little too much
-loss (section 12). That is one more reason to act only on gaps of more than a point.
+But the model usually predicts a little too much loss (section 12), so a loan just below
+break-even may be priced well enough. That is one more reason to act only on gaps of more
+than a point.
 
 {figure("return_by_margin")}"""
 
@@ -681,14 +727,17 @@ def ltv_text(r):
     pr = r.pricing
     return f"""**The APR ignores loan-to-value.** The simulated lender sets rates by
 credit tier, term, year, and new or used. Loan-to-value is not on that list, and it
-shows:
+shows. The average APR rises a little with it, but only because more of the loans with a
+high loan-to-value are for used cars:
 
 {figure("ltv_pricing")}
 
 Across all tiers and years, the {count(pr['high_ltv_loans'])} loans above 120% returned
 {signed_pct(pr['high_ltv_return'])} a year, against
-{signed_pct(pr['other_ltv_return'])} for the rest. I built the lender this way, so the
-lesson is that the method can find such a gap, not that real lenders leave one."""
+{signed_pct(pr['other_ltv_return'])} for the rest. In
+{pct(pr['high_ltv_old_debt_share'], 0)} of them the buyer had added debt from an old car. I
+built the lender this way, so the lesson is that the method can find such a gap, not that
+real lenders leave one."""
 
 
 def cutoff_text(r):
@@ -746,7 +795,6 @@ def fairness_section(r):
     young, old = ages.iloc[0], ages.iloc[-1]
     low = ages[ages["not_reviewed_ratio"] < 0.80]
     tied = fair["age_correlation"]
-    retired = r.tables["odds_ratios"].set_index("term").loc["employment_type_Retired"]
     return f"""## 11. Fair-lending check
 
 Leaving age out of the model does not guarantee fair treatment, because other
@@ -756,9 +804,10 @@ does not allow it to count against applicants aged 62 or older {cite('regulation
 **Features tied to age.** I removed credit history length (correlation
 {tied['credit_history_years']:.2f} with age) and the first-time buyer flag
 ({tied['first_time_buyer']:.2f}). Cross-validated AUC was {fair['auc_without']:.4f}
-without them and {fair['auc_with']:.4f} with them, so little was lost. "Retired"
-({tied['retired']:.2f}) stays as an employment type because it works in favor of older
-borrowers: its odds ratio against salaried workers is {retired['odds_ratio']:.2f}.
+without them and {fair['auc_with']:.4f} with them, so nothing was lost. "Retired"
+({tied['retired']:.2f}) stays as an employment type, because a lender needs to know how
+steady the income is. The accuracy check below shows that it does not make the model
+overstate the risk of older borrowers.
 
 **Results by age**, on all {count(ages['loans'].sum())} loans. The impact ratio in
 parentheses is a band's share with the better outcome (not reviewed, not repriced)
@@ -770,7 +819,7 @@ divided by the best band's share:
 - **Accuracy.** In every band the prediction is within the margin of error of the
   actual rate, so the model does not overstate risk for any age group.
 - **Approval.** At the cutoff from section 9, at least
-  {pct(ages['approved'].min(), 0)} of every band is approved.
+  {pct(ages['approved'].min())} of every band is approved.
 - **Review.** The review flag from section 6 would catch
   {pct(1 - young['not_reviewed'], 0)} of borrowers under 25 but
   {pct(1 - old['not_reviewed'], 0)} of those 62 or older. The impact ratio for the
@@ -815,8 +864,8 @@ section 6, so the interval was a fair measure of luck.
 {figure("redraw_returns")}
 
 **The size of the pricing loss was partly bad luck.** Loans more than a point below
-break-even returned {signed_pct(gap['here'])} a year here, but
-{signed_pct(gap['average'])} on average, which is the better estimate.
+break-even returned {signed_pct(gap['here'])} a year here, a bigger loss than in any of the
+redraws. Their average, {signed_pct(gap['average'])}, is the better estimate.
 
 **The model leans high.** It predicted too much loss in
 {in_redraws(r, "loss_ratio > 1")} redraws,
@@ -881,9 +930,10 @@ I refit the logistic regression without the features I built. With only the fiel
 application, the AUC on 2024 loans is {here['auc_plain']:.3f}. Adding the raw dollar
 amounts (income, loan, payment, other debt and car value) gives
 {here['auc_dollar_amounts']:.3f}. Replacing them with my ratios and depreciation features
-gives {here['auc']:.3f}. My features beat the dollar amounts in
-{in_redraws(r, "auc > auc_dollar_amounts")} redraws, but by only
-{gain:.3f} on average, because the credit score does most of the work."""
+gives {here['auc']:.3f}, so here they make no real difference. My features beat the dollar
+amounts in {in_redraws(r, "auc > auc_dollar_amounts")} redraws, but by only {gain:.3f} on
+average, because the credit score does most of the work. Their real advantage is that a
+ratio is easier to explain, and to set a limit on, than five dollar amounts."""
 
 
 def closing_section(r):
@@ -923,10 +973,12 @@ APRs were lower in 2022, when {pct(underpriced[2022], 0)} of loans fell short.
    ({pct(pr['reprice_share'], 0)}). Document the reason for each change (section 11).
 2. **Charge for loan-to-value.** For prime loans the break-even APR rises from
    {pct(prime.loc['under 95%', 'avg_break_even_apr'])} below 95% LTV to
-   {pct(prime.loc['120%+', 'avg_break_even_apr'])} above 120%, but the rate charged
-   barely moves. Raise the APR by a similar amount, or require more money down above
-   120%. A lower cap would turn away good business: at 110-120% loans still returned
-   {signed_pct(ltv['110-120%'])} a year.
+   {pct(prime.loc['120%+', 'avg_break_even_apr'])} above 120%, but the lender does not
+   charge for that. Raise the APR by a similar amount, or require more money down above
+   120%. Start with buyers who add debt from an old car: they are
+   {pct(pr['high_ltv_old_debt_share'], 0)} of the loans above 120%. A lower cap would turn
+   away good business: at 110-120% loans still returned {signed_pct(ltv['110-120%'])} a
+   year.
 3. **Watch payment size.** Treat PTI of 16% or more as a manual review trigger,
    even for prime borrowers. Their default rate is {pct(pti['16%+'])}, against
    {pct(pti['under 8%'])} when the payment is under 8% of income.
@@ -962,6 +1014,15 @@ def appendix_section(r):
     tiers = r.tables["benchmarks_by_tier"]
     tiers = tiers[tiers["loans"] >= 50]
     gap = (tiers["simulated"] / tiers["published"] - 1).abs().max()
+    by_age = r.tables["benchmarks_by_car_age"]
+    simulated, published = (join_words(f"${v:,.0f}" for v in by_age[c])
+                            for c in ("simulated", "published"))
+    trade_ins = r.tables["benchmarks_trade_in"]
+    trade_in_rows = [[row.trade_in, pct(row.ltv, 0), pct(row.published_ltv, 0),
+                      pct(row.new_car_defaults), pct(row.published_repossessions)]
+                     for row in trade_ins.itertuples()]
+    my_ltv, cfpb_ltv = ((trade_ins[share] * trade_ins[ltv]).sum() for share, ltv in
+                        (("share", "ltv"), ("published_share", "published_ltv")))
     ltv, yearly = r.portfolio["test_average_ltv"], r.portfolio["test_annual_loss"]
     performance = [[*row, cite(source)] for *row, source in performance_rows(r)]
     references = "\n".join(f"{i}. {text}"
@@ -969,18 +1030,35 @@ def appendix_section(r):
     return f"""## Appendix A. How realistic is the simulation?
 
 **The loans.** I tuned the 2024 loans to look like US auto loans in the fourth quarter of
-2024, as Experian reports them {cite('experian')}:
+2024. The down payments are from Edmunds {cite('edmunds')} and the rest is from Experian
+{cite('experian')}:
 
 {table(["2024 loans", "New, simulated", "New, published", "Used, simulated",
         "Used, published"], benchmark_rows(r))}
 
-I did not tune loan size within credit tiers, so that is a check: in every tier with at
-least 50 loans, my average loan is within {pct(gap, 0)} of Experian's.
+In every credit tier with at least 50 loans, my average loan is within {pct(gap)} of
+Experian's.
 
-Experian also reports an average loan-to-value of 110% for new cars and 117% for used
-cars, above my {pct(ltv['New'], 0)} and {pct(ltv['Used'], 0)}. I could not match both
-that and the second row of the table, so Experian must measure car values differently
-there. I matched the averages in the table.
+**Car ages.** {pct(r.portfolio['test_recent_car_share'], 0)} of my 2024 loans are for cars
+up to three model years old, the same as in Experian's data. Used-car loans shrink with the
+age of the car: for cars up to 3, 4-8 and 9 or more model years old, mine average
+{simulated}. Experian's averages for 2024 are {published} {cite('experian used')}.
+
+**Trade-ins and loan-to-value.** I tuned the down payments to the average loan-to-value
+that the CFPB reports for each type of trade-in {cite('negative equity')}:
+
+{table(["Trade-in", "LTV, simulated", "LTV, published", "Default, simulated",
+        "Repossession, published"], trade_in_rows)}
+
+The last two columns cover new-car loans only. They are a check, because I did not tune to
+them. The CFPB counts loans sent to repossession within two years, which is close to my
+definition of default but not the same.
+
+Experian reports a higher average loan-to-value: 110% for new cars and 117% for used cars,
+against my {pct(ltv['New'], 0)} and {pct(ltv['Used'], 0)}. That does not fit with its own
+average loan and car value (third row of the first table), so it must measure car values
+differently there. Over all my loans the average is {pct(my_ltv, 0)}, close to the
+{pct(cfpb_ltv, 0)} in the CFPB's data.
 
 **What happens after booking**, for all my loans:
 
@@ -1030,8 +1108,9 @@ from then to age ten. So in my guide a car loses value twice as fast in year 1 a
 
 iSeeCars has no figure for compacts, sedans or luxury cars. I chose those three so that
 the average over my loans ({pct(average.five_years)}) stays close to its
-{pct(average.published)} for all cars. Both studies adjust for inflation and my
-simulation does not, so its cars lose dollars somewhat faster than real ones."""
+{pct(average.published)} for all cars. Both studies adjust for inflation. To turn the guide
+into dollars I add {pct(config.INFLATION, 0)} a year, the average rise in US consumer prices
+from 2014 to 2024 {cite('cpi')}."""
 
 
 def build_markdown(r):

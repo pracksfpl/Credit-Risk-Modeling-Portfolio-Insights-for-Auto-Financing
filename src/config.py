@@ -54,6 +54,9 @@ DEPRECIATION = {
 FIRST_YEAR_FACTOR = 2.0      # a new car loses value twice as fast in its first year
 OLD_CAR_FACTOR = 0.6         # and 40% more slowly once it is OLD_CAR_AGE years old
 OLD_CAR_AGE = 7
+# The guide is adjusted for inflation but loans are in dollars, so projected values rise
+# with prices: US consumer prices grew 3.0% a year from 2014 to 2024.
+INFLATION = 0.03
 
 # ---------------------------------------------------------------------------
 # Finance assumptions for loss and profitability analysis

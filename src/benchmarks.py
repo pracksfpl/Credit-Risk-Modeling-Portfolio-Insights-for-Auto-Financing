@@ -11,8 +11,10 @@ from src import config, finance
 from src.features import TARGET, load_raw
 from src.utils import load_processed, save_table
 
-# measure: (unit, new-car loans, used-car loans)
-EXPERIAN = {
+# measure: (unit, new-car loans, used-car loans). Edmunds reports the down payments,
+# Experian all the others.
+LOANS = {
+    "Average down payment": ("dollars", 6_856, 4_219),
     "Average loan": ("dollars", 41_572, 26_468),
     "Average loan / average car value": ("percent", 0.970, 1.026),
     "Average monthly payment": ("dollars", 742, 525),
@@ -31,6 +33,15 @@ LOAN_BY_TIER = {
     "Near Prime": (43_405, 25_187),
     "Prime": (43_695, 27_681),
     "Super Prime": (39_889, 28_712),
+}
+# Experian's average used-car loan by the age of the car in model years, for 2024.
+LOAN_BY_CAR_AGE = {"up to 3": 32_381, "4 to 8": 24_198, "9 or more": 19_376}
+# From the CFPB's data on 2018-2022 loans: (share of loans, average loan-to-value, share
+# of the new-car loans sent to repossession within two years).
+TRADE_INS = {
+    "No trade-in": (0.563, 1.017, 0.030),
+    "Positive equity": (0.321, 0.891, 0.013),
+    "Negative equity": (0.116, 1.193, 0.043),
 }
 # What happens after a loan is made. measure: (unit, published, source), where the source
 # is a key of REFERENCES in src/report.py. Experian's rates by type of car do not average
@@ -58,10 +69,11 @@ FIVE_YEAR_LOSS_ALL = 0.456
 
 
 def loan_measures(df):
-    """The Experian measures for one group of simulated loans."""
+    """The measures in LOANS for one group of simulated loans."""
     scored = df.loc[df["credit_tier"] != "No Score", "credit_tier"]
     share = scored.value_counts(normalize=True)
     return {
+        "Average down payment": df["down_payment"].mean(),
         "Average loan": df["loan_amount"].mean(),
         "Average loan / average car value":
             df["loan_amount"].mean() / df["market_value"].mean(),
@@ -135,7 +147,7 @@ def compare_loans(df):
         {"measure": name, "unit": unit, "new_simulated": new[name],
          "new_published": published_new, "used_simulated": used[name],
          "used_published": published_used}
-        for name, (unit, published_new, published_used) in EXPERIAN.items()])
+        for name, (unit, published_new, published_used) in LOANS.items()])
 
 
 def compare_loan_by_tier(df):
@@ -145,6 +157,27 @@ def compare_loan_by_tier(df):
     published = published.rename_axis(["credit_tier", "condition"]).reset_index(
         name="published")
     return published.merge(simulated, on=["credit_tier", "condition"])
+
+
+def compare_loan_by_car_age(df):
+    used = df[df["condition"] == "Used"]
+    age = pd.cut(used["vehicle_age_years"], [0, 3, 8, 99], labels=list(LOAN_BY_CAR_AGE))
+    table = used.groupby(age, observed=False)["loan_amount"].agg(
+        loans="size", simulated="mean")
+    return table.assign(published=LOAN_BY_CAR_AGE.values()).reset_index()
+
+
+def compare_trade_ins(df):
+    """Repossession is the closest published figure to my defaults on new-car loans."""
+    groups = df.groupby("trade_in")
+    simulated = pd.DataFrame({
+        "share": groups.size() / len(df),
+        "ltv": groups["ltv"].mean(),
+        "new_car_defaults": df[df["condition"] == "New"].groupby("trade_in")[TARGET].mean(),
+    })
+    published = pd.DataFrame(TRADE_INS, index=[
+        "published_share", "published_ltv", "published_repossessions"]).T
+    return simulated.reindex(list(TRADE_INS)).join(published).reset_index()
 
 
 def compare_performance(df, payments, recoveries):
@@ -183,6 +216,8 @@ def main():
     tables = {
         "benchmarks": compare_loans(latest),
         "benchmarks_by_tier": compare_loan_by_tier(latest),
+        "benchmarks_by_car_age": compare_loan_by_car_age(latest),
+        "benchmarks_trade_in": compare_trade_ins(df),
         "benchmarks_performance": compare_performance(df, raw["payments"],
                                                       raw["recoveries"]),
         "depreciation_guide": depreciation_guide(df),

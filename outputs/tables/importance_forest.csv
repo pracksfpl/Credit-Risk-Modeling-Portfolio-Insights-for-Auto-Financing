@@ -1,18 +1,18 @@
 feature,label,importance,lowest,highest
-credit_score,Credit score,0.0700619,0.059675,0.08093
-dti_ratio,Debt-to-income,0.0135523,0.00831672,0.0181026
-pti_ratio,Payment-to-income,0.0072529,0.00249763,0.0104406
-months_underwater,Months underwater,0.0066202,0.000990503,0.0129601
-ltv,Loan-to-value,0.00487915,0.00144349,0.00785732
-num_delinquencies_2y,"Delinquencies, last 2 years",0.0047442,0.00166762,0.00690598
-revolving_utilization,Card utilization,0.00327178,0.00148737,0.00636467
-employment_type,Employment type,0.00160651,-8.63755e-05,0.00305257
-log_income,Annual income (log),0.00126781,-0.00248243,0.00498605
-term_months,Loan term,0.000945958,0.0002316,0.00213091
-recent_inquiries,Recent credit inquiries,0.000901842,0.00012214,0.00207123
-vehicle_age_years,Vehicle age,0.000299837,-0.000116809,0.00106173
-employment_length_years,Years at job,0.000225096,-0.0019164,0.00304161
-channel,Dealer vs. direct,4.32601e-05,-0.0012792,0.000562203
-depreciation_rate,Depreciation rate,3.41225e-05,-0.000665376,0.000434948
-home_ownership,Home ownership,-3.8692e-05,-0.00163343,0.00155476
-num_open_accounts,Open accounts,-0.000355946,-0.000832858,0.000644608
+credit_score,Credit score,0.059721,0.0525848,0.0658005
+num_delinquencies_2y,Recent delinquencies,0.0108876,0.00731024,0.0166859
+revolving_utilization,Card utilization,0.010292,0.00515477,0.017967
+ltv,Loan-to-value,0.00829603,0.00644884,0.0102056
+months_underwater,Months underwater,0.00784051,0.00442947,0.0112285
+dti_ratio,Debt-to-income,0.00532408,-0.000842316,0.00841952
+pti_ratio,Payment-to-income,0.00326224,-0.00595472,0.0063673
+recent_inquiries,Recent credit inquiries,0.003149,0.00031776,0.0078642
+home_ownership,Home ownership,0.00126279,-6.15344e-05,0.00239984
+employment_type,Employment type,0.00107076,2.92541e-05,0.0018976
+num_open_accounts,Open accounts,0.00035409,-0.00184805,0.00195925
+log_income,Annual income (log),0.000345362,-0.00345904,0.0027458
+channel,Dealer vs. direct,0.000269909,-0.000532858,0.00139814
+term_months,Loan term,-0.000109194,-0.00122665,0.000620479
+employment_length_years,Years at job,-0.000268827,-0.00189344,0.000664774
+vehicle_age_years,Vehicle age,-0.000493086,-0.00265708,0.000774325
+depreciation_rate,Depreciation rate,-0.000758777,-0.00174516,3.90039e-05

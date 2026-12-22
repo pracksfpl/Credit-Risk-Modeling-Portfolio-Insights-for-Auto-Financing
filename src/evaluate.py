@@ -21,7 +21,7 @@ FEATURE_LABELS = {
     "credit_score": "Credit score",
     "log_income": "Annual income (log)",
     "employment_length_years": "Years at job",
-    "num_delinquencies_2y": "Delinquencies, last 2 years",
+    "num_delinquencies_2y": "Recent delinquencies",
     "num_open_accounts": "Open accounts",
     "recent_inquiries": "Recent credit inquiries",
     "revolving_utilization": "Card utilization",

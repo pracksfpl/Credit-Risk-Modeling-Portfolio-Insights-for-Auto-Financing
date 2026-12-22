@@ -7,7 +7,8 @@ import pytest
 from src import config
 from src.features import (AGE_PROXIES, CATEGORICAL_FEATURES, EARLY_FEATURES,
                           NUMERIC_FEATURES, TARGET, build_features, early_behavior)
-from src.generate_data import MAX_DTI, MAX_PTI, generate, installments_paid
+from src.generate_data import (MAX_CAR_AGE, MAX_DTI, MAX_LTV, MAX_PTI, choose_vehicles,
+                               generate, installments_paid)
 from src.validate import validate_tables
 
 N = 3_000
@@ -66,11 +67,30 @@ def test_default_rates_look_like_auto_lending(features):
 def test_underwriting_limits(features):
     assert features["pti_ratio"].max() <= MAX_PTI + 0.001
     assert features["dti_ratio"].max() <= MAX_DTI + 0.001
+    assert features["ltv"].max() <= MAX_LTV + 0.001
     # No one puts down more than their yearly income or finances a new car
     # that costs less than any real one.
     assert (features["down_payment"] < features["annual_income"]).all()
     new_cars = features[features["condition"] == "New"]
     assert new_cars["market_value"].quantile(0.01) > 15_000
+
+
+def test_buyers_settle_for_the_newest_car_they_can_afford(tables):
+    def cars(budget):
+        return choose_vehicles(tables["borrowers"], np.full(N, budget),
+                               np.full(N, 2024), np.random.default_rng(0))
+
+    small, large = cars(12_000.0), cars(60_000.0)
+    assert small["vehicle_age_years"].mean() > large["vehicle_age_years"].mean() + 3
+    within_budget = small["market_value"] <= 12_005     # prices are rounded to $10
+    assert (within_budget | (small["vehicle_age_years"] == MAX_CAR_AGE)).all()
+
+
+def test_trade_ins(tables, features):
+    first_time = features[features["first_time_buyer"] == 1]
+    assert (first_time["trade_in"] == "No trade-in").all()
+    ltv = features.groupby("trade_in")["ltv"].mean()
+    assert ltv["Positive equity"] < ltv["No trade-in"] < ltv["Negative equity"]
 
 
 def test_thin_files_have_no_score_and_near_prime_rates(tables, features):

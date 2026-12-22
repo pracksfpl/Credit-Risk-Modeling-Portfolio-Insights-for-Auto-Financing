@@ -16,14 +16,16 @@ TABLES = [
     "cv_results", "deciles", "odds_ratios", "vif",
     "importance_logistic", "importance_forest",
     "segment_credit_tier", "segment_borrower_segment", "segment_vehicle_class",
-    "segment_term_months", "segment_vintage", "heatmap_pti", "heatmap_pti_counts",
+    "segment_term_months", "segment_trade_in", "segment_vintage",
+    "heatmap_pti", "heatmap_pti_counts",
     "heatmap_ltv", "heatmap_ltv_counts", "roll_rates", "vehicle_risk",
     "linearity_check", "backtest_by_tier", "pricing_test", "return_by_margin",
     "pricing_by_condition", "pricing_by_tier_condition", "return_by_ltv",
     "return_by_tier_ltv", "funding_sensitivity", "example_pair",
-    "stress_test", "tier_by_risk_band", "vintage_curves",
-    "benchmarks", "benchmarks_by_tier", "benchmarks_performance",
-    "depreciation_guide", "fair_lending_age", "robustness_draws",
+    "stress_test", "tier_by_risk_band", "tier_by_trade_in", "vintage_curves",
+    "benchmarks", "benchmarks_by_tier", "benchmarks_by_car_age", "benchmarks_trade_in",
+    "benchmarks_performance", "depreciation_guide", "fair_lending_age",
+    "robustness_draws",
 ]
 MIN_LOANS = 100   # rates based on fewer loans than this are not reported
 
@@ -207,12 +209,3 @@ def underpriced_grid(results):
     enough = (cells["loans"] >= MIN_LOANS).all(axis=1)
     order = [t for t in config.CREDIT_TIERS if enough.get(t, False)]
     return cells["underpriced_share"].loc[order]
-
-
-def leading_vintage(results):
-    """The vintage with the highest final default rate, and since which month."""
-    curves = results.tables["vintage_curves"].pivot(
-        index="month_on_book", columns="vintage", values="cum_default_rate")
-    worst = curves.iloc[-1].idxmax()
-    ahead = curves[worst] > curves.drop(columns=worst).max(axis=1)
-    return worst, int(ahead[~ahead].index.max()) + 1

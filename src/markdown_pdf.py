@@ -70,11 +70,12 @@ def inline(text):
 
 
 def column_widths(rows):
-    """Fit each column to its longest text. If that is too wide, wrap the widest."""
+    """Fit each column to its longest text. If that is too wide, shrink the widest
+    columns until the table fits, so their text wraps."""
     needed = [max(stringWidth(row[i], "Helvetica-Bold", 8.5) for row in rows) + 14
               for i in range(len(rows[0]))]
-    excess = max(sum(needed) - PAGE_WIDTH, 0)
-    needed[needed.index(max(needed))] -= excess
+    while sum(needed) > PAGE_WIDTH:
+        needed[needed.index(max(needed))] -= 1
     return [PAGE_WIDTH * width / sum(needed) for width in needed]
 
 

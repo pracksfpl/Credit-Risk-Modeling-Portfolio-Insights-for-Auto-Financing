@@ -1,8 +1,17 @@
-"""Small loan-math helpers shared by the generator, features and analysis."""
+"""Small loan and vehicle helpers shared by the generator, features and analysis."""
 
 import numpy as np
 
 from src import config
+
+
+def score_to_tier(score):
+    """Map a credit score to the usual auto-lending tiers."""
+    return np.select(
+        [np.isnan(score), score <= 500, score <= 600, score <= 660, score <= 780],
+        ["No Score", "Deep Subprime", "Subprime", "Near Prime", "Prime"],
+        default="Super Prime",
+    )
 
 
 def monthly_payment(principal, apr, term_months):
@@ -34,7 +43,7 @@ def remaining_balance(principal, apr, term_months, payments_made):
 
 
 def retention(vehicle_class, age_years):
-    """Share of original MSRP a vehicle keeps at a given age."""
+    """Share of its sticker price a car keeps at a given age, adjusted for inflation."""
     classes = np.asarray(vehicle_class)
     age = np.asarray(age_years, dtype=float)
     loss = np.vectorize(lambda c: config.DEPRECIATION[c]["yearly_loss"])(classes)
@@ -46,8 +55,10 @@ def retention(vehicle_class, age_years):
 
 
 def projected_value(value_now, vehicle_class, age_now, months_ahead):
-    """Expected market value `months_ahead` months after origination."""
-    age_later = np.asarray(age_now, dtype=float) + np.asarray(months_ahead) / 12
+    """Expected market value in dollars, `months_ahead` months after origination."""
+    years = np.asarray(months_ahead) / 12
+    age_now = np.asarray(age_now, dtype=float)
     return (np.asarray(value_now, dtype=float)
-            * retention(vehicle_class, age_later)
-            / retention(vehicle_class, age_now))
+            * retention(vehicle_class, age_now + years)
+            / retention(vehicle_class, age_now)
+            * (1 + config.INFLATION) ** years)
