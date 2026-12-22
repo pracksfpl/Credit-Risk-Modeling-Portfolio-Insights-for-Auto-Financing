@@ -91,7 +91,8 @@ default rate 6.73%.
 - Some application fields are missing, as they would be in real data.
 
 Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
-formula, gaps in payment histories and that every default has a recovery record.
+formula, gaps in payment histories, that every payment reconciles with the balance
+and that every default has a recovery record.
 
 **Monthly roll rates** (where a loan goes the next month):
 
@@ -232,8 +233,8 @@ smooth curve (a spline). That moved the super prime prediction to
 |---|---|---|---|---|
 | origination | Logistic Regression | alpha = 300 | 0.774 (± 0.018) | 0.2150 |
 | origination | Random Forest | features = 0.3, leaf = 50 | 0.768 (± 0.020) | 0.2164 |
-| early warning | Logistic Regression | alpha = 100 | 0.791 (± 0.012) | 0.1976 |
-| early warning | Random Forest | features = 0.3, leaf = 25 | 0.787 (± 0.011) | 0.1998 |
+| early warning | Logistic Regression | alpha = 100 | 0.792 (± 0.011) | 0.1976 |
+| early warning | Random Forest | features = 0.3, leaf = 25 | 0.787 (± 0.012) | 0.1997 |
 
 The champion (logistic regression) was chosen on cross-validation log
 loss, not on its 2024 results.
@@ -328,7 +329,7 @@ in LTV multiplies the odds by 1.48, in DTI by
 The depreciation rate has no clear effect of its own on whether a borrower
 defaults (odds ratio 0.94, not significant). It matters
 after a default: electric cars, which lose value fastest, cost the
-lender 55% of the balance (48% on average in the
+lender 56% of the balance (49% on average in the
 redraws), against 40% for pickups.
 
 ## 8. Portfolio insights
@@ -339,8 +340,9 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 
 - **PD** (probability of default) comes from the model.
 - **LGD** (loss given default) is the share of the balance not recovered after
-  the auction and fees. A linear regression on vehicle class and loan-to-value
-  predicts it: each extra 10 points of LTV adds
+  the auction and $900 of repossession fees. A linear
+  regression on vehicle class and loan-to-value predicts it: each extra 10 points
+  of LTV adds
   4.9 points of LGD. If a car sells for more than
   the debt and fees, the surplus belongs to the borrower, not the lender.
 - **EAD** (exposure at default) is the scheduled balance after
@@ -348,43 +350,43 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 
 | Vehicle class | Average LGD | Default rate |
 |---|---|---|
-| Electric | 55.3% | 5.8% |
-| Compact | 46.9% | 7.7% |
-| Luxury | 46.4% | 6.8% |
-| Sedan | 43.5% | 6.7% |
-| SUV | 42.8% | 6.4% |
-| Pickup | 40.0% | 7.1% |
+| Electric | 56.1% | 5.8% |
+| Compact | 47.3% | 7.7% |
+| Luxury | 46.6% | 6.8% |
+| Sedan | 43.7% | 6.7% |
+| SUV | 43.1% | 6.4% |
+| Pickup | 40.1% | 7.1% |
 
 Across the portfolio expected loss is $12.1M
-(2.48% of dollars lent). As a back-test, the method predicted
+(2.49% of dollars lent). As a back-test, the method predicted
 $3.7M of losses for the 2024 vintage and
 $3.4M actually occurred. The difference is within the margin
-of error (95% interval for the actual figure: $3.0M to $3.9M), but
+of error (95% interval for the actual figure: $3.0M to $3.8M), but
 section 11 shows that the method does lean high.
 
 | Credit tier | Loans | Predicted default | Actual default | Predicted loss | Actual loss |
 |---|---|---|---|---|---|
-| Deep Subprime | 159 | 31.2% | 30.8% | $424K | $488K |
-| Subprime | 464 | 16.7% | 18.5% | $800K | $974K |
-| Near Prime | 691 | 9.9% | 8.8% | $798K | $657K |
+| Deep Subprime | 159 | 31.2% | 30.8% | $426K | $484K |
+| Subprime | 464 | 16.7% | 18.5% | $803K | $966K |
+| Near Prime | 691 | 9.9% | 8.8% | $801K | $651K |
 | Prime | 2,596 | 4.2% | 3.7% | $1.4M | $1.1M |
-| Super Prime | 778 | 1.9% | 1.8% | $226K | $163K |
+| Super Prime | 778 | 1.9% | 1.8% | $228K | $162K |
 | No Score | 42 | 6.4% | 9.5% | $34K | $42K |
 
 ### Where the risk and the profit are
 
-Return here is realized 24-month profit (interest earned minus funding at
+Return here is realized 24-month profit (interest collected minus funding at
 3.5%, servicing, fees and losses) per year of average
 balance.
 
 | Credit tier | Loans | Default rate | Avg APR | EL rate | Annual return |
 |---|---|---|---|---|---|
-| Deep Subprime | 476 | 31.7% | 20.7% | 13.87% | +3.2% |
-| Subprime | 1,419 | 18.6% | 17.6% | 7.23% | +6.1% |
-| Near Prime | 2,229 | 9.3% | 12.5% | 3.94% | +4.5% |
-| Prime | 8,253 | 4.1% | 7.6% | 1.70% | +1.6% |
+| Deep Subprime | 476 | 31.7% | 20.7% | 13.93% | +3.1% |
+| Subprime | 1,419 | 18.6% | 17.6% | 7.26% | +6.1% |
+| Near Prime | 2,229 | 9.3% | 12.5% | 3.96% | +4.5% |
+| Prime | 8,253 | 4.1% | 7.6% | 1.70% | +1.5% |
 | Super Prime | 2,470 | 1.5% | 5.0% | 0.79% | +0.2% |
-| No Score | 153 | 7.8% | 12.0% | 2.60% | +4.2% |
+| No Score | 153 | 7.8% | 12.0% | 2.62% | +4.2% |
 
 Subprime loans earn +6.1% a year here because
 APRs averaging 17.6% more than cover their losses. Super
@@ -408,16 +410,19 @@ For every loan I solved for the APR at which expected profit is zero:
 break-even APR = funding + servicing + (expected loss + origination cost) / balance
 ```
 
-The balance is measured in dollar-years ($1 owed for one year). It allows for
-defaults that stop paying partway through and for early payoffs, which cut the
-average balance by 9%.
+My cost assumptions are 3.5% a year for funding,
+0.75% of the balance a year for servicing and
+$350 to book a loan. The balance is measured in
+dollar-years ($1 owed for one year). It allows for defaults that stop paying partway
+through and for early payoffs, which cut the average balance by
+9%.
 
 On the 2024 vintage, which played no part in building the model:
 
 | Group | Loans | Avg APR | Break-even APR | Annual return (95% interval) | Profit |
 |---|---|---|---|---|---|
-| Priced above break-even | 4,182 | 10.5% | 7.1% | +3.1% (+2.8% to +3.3%) | $6.2M |
-| Priced below break-even | 548 | 6.3% | 7.3% | -0.7% (-1.3% to -0.1%) | -$199K |
+| Priced above break-even | 4,180 | 10.5% | 7.1% | +3.1% (+2.8% to +3.3%) | $6.1M |
+| Priced below break-even | 550 | 6.3% | 7.3% | -0.7% (-1.3% to -0.1%) | -$202K |
 
 On average the first group pays
 3.4 points more than it needs
@@ -426,35 +431,36 @@ less.
 
 **Can the break-even rate be trusted?** I sorted the 2024 loans by the gap between
 their APR and their break-even APR. Realized returns rise with the gap and land close
-to what the model expected: in 5 of 6 groups the expected return is
+to what the model expected: in all 6 groups the expected return is
 inside the 95% interval. Loans less than a point short roughly broke even, so the
-money was lost on the 175 loans that were further below.
+money was lost on the 177 loans that were further below.
 
 ![Figure 11. Expected and realized return by pricing margin.](../outputs/figures/return_by_margin.png)
 
 **Most underpriced loans are for new cars.** New cars are
 43% of the 2024 loans, but
-84% of the underpriced ones and
-89% of the $253K those loans were
-expected to fall short. New-car rates are so competitive that a little extra risk
-wipes out the margin: 50% of super prime new-car loans are
-below break-even, and 15% of prime ones.
+84% of the underpriced ones. Raising every
+underpriced loan to its break-even APR would have brought in $255K
+more interest over 24 months, 89% of it from new
+cars. New-car rates are so competitive that a little extra risk wipes out the
+margin: 50% of super prime new-car loans are below
+break-even, and 15% of prime ones.
 
 **How much depends on the funding cost?** The 3.5%
 rate is my assumption, so I repeated the 2024 test with others:
 
 | Funding cost | Loans below break-even | Of those, new cars | Return, below (95% interval) | Return, above |
 |---|---|---|---|---|
-| 2.5% | 3.7% | 78% | -1.3% (-3.0% to +0.2%) | +3.8% |
+| 2.5% | 3.7% | 78% | -1.3% (-2.9% to +0.1%) | +3.8% |
 | 3.5% | 11.6% | 84% | -0.7% (-1.3% to -0.1%) | +3.1% |
-| 4.5% | 26.7% | 80% | -0.9% (-1.3% to -0.6%) | +2.7% |
-| 5.5% | 45.9% | 73% | -1.3% (-1.6% to -1.1%) | +2.7% |
+| 4.5% | 26.9% | 80% | -0.9% (-1.3% to -0.6%) | +2.7% |
+| 5.5% | 46.0% | 72% | -1.3% (-1.6% to -1.1%) | +2.7% |
 
 The share of underpriced loans moves a lot, so the
 12% should never be quoted without its assumption.
 The pattern is steadier: at every rate most of these loans are for new cars, and as a
 group they return less than zero. The evidence is weakest at
-2.5%, where only 175 loans qualify and
+2.5%, where only 177 loans qualify and
 the interval includes zero.
 
 The 399 loans with a 0% promotional APR are judged at the
@@ -482,9 +488,9 @@ but the model sees very different risk:
 | Loan-to-value | 93% | 127% |
 | APR | 7.0% | 7.0% |
 | PD | 1.5% | 9.6% |
-| LGD | 35.9% | 55.8% |
+| LGD | 36.1% | 55.9% |
 | EAD | $47,437 | $59,020 |
-| Expected loss (PD x LGD x EAD) | $261 | $3,152 |
+| Expected loss (PD x LGD x EAD) | $262 | $3,155 |
 | Break-even APR | 5.0% | 7.7% |
 | APR minus break-even | +2.0% | -0.7% |
 
@@ -511,9 +517,9 @@ I raised every loan's odds of default by
 30% (a recession) and cut auction
 proceeds by 15% (a used-car price drop).
 Expected loss rises from $12.1M to
-$17.8M (+48%). The subprime expected
-loss rate goes from 7.2% to
-10.4%.
+$17.9M (+48%). The subprime expected
+loss rate goes from 7.3% to
+10.5%.
 
 ![Figure 14. Expected loss rate by tier, base versus stress.](../outputs/figures/stress_test.png)
 
@@ -538,9 +544,9 @@ divided by the best band's share:
 | Age | Loans | Predicted default | Actual default | Approved | Sent to review | Repriced |
 |---|---|---|---|---|---|---|
 | Under 25 | 607 | 10.0% | 11.5% | 98.8% | 48.1% (0.61) | 16.1% (1.00) |
-| 25-39 | 6,578 | 7.8% | 7.9% | 99.3% | 35.6% (0.75) | 17.6% (0.98) |
-| 40-61 | 6,253 | 6.1% | 5.8% | 99.6% | 25.7% (0.87) | 20.9% (0.94) |
-| 62+ | 1,562 | 4.3% | 3.9% | 99.9% | 14.7% (1.00) | 25.7% (0.89) |
+| 25-39 | 6,578 | 7.8% | 7.9% | 99.3% | 35.6% (0.75) | 17.7% (0.98) |
+| 40-61 | 6,253 | 6.1% | 5.8% | 99.6% | 25.7% (0.87) | 21.0% (0.94) |
+| 62+ | 1,562 | 4.3% | 3.9% | 99.9% | 14.7% (1.00) | 25.9% (0.88) |
 
 - **Accuracy.** In every band the prediction is within the margin of error of the
   actual rate, so the model does not overstate risk for any age group.
@@ -554,7 +560,7 @@ divided by the best band's share:
 - **Repricing.** My main recommendation would reach older borrowers most.
   26% of loans to the 62+ band were priced below
   break-even, because that group holds more super prime loans with thin margins.
-  The impact ratio of 0.89 is above 0.80, but the lender
+  The impact ratio of 0.88 is above 0.80, but the lender
   should document the cost behind every rate change.
 
 The review gap reflects real differences in default rates in this data. A lender
@@ -572,7 +578,7 @@ open after month 6, so no outcome leaks into the features.
 
 On the 4,446 still-open 2024 loans, AUC improves from
 0.773 with the origination score to
-0.799 (95% interval for the gain: 0.014 to 0.039). The most
+0.798 (95% interval for the gain: 0.013 to 0.038). The most
 important features are credit score, share of payments made in months 1-6 and loan-to-value.
 
 **A simple rule works too.** 106 of these loans
@@ -596,14 +602,14 @@ main results:
 | AUC lead over the credit score alone | +0.017 | +0.015 | +0.000 to +0.028 |
 | AUC lead over the random forest | +0.003 | +0.006 | -0.004 to +0.016 |
 | Predicted minus actual default rate (points) | +0.3 | +0.5 | -0.3 to +1.1 |
-| Predicted loss as a share of actual loss | 108% | 113% | 103% to 124% |
-| Loans priced below break-even | 11.6% | 12.5% | 11.1% to 13.5% |
-| Return on loans below break-even | -0.7% | -0.8% | -1.6% to -0.0% |
-| Return on loans above break-even | +3.1% | +3.2% | +3.0% to +3.5% |
-| Return above 120% loan-to-value | +0.2% | +0.2% | -0.9% to +1.1% |
-| Return up to 120% loan-to-value | +2.2% | +2.2% | +2.1% to +2.4% |
+| Predicted loss as a share of actual loss | 109% | 114% | 105% to 125% |
+| Loans priced below break-even | 11.6% | 12.5% | 11.1% to 13.7% |
+| Return on loans below break-even | -0.7% | -0.8% | -1.6% to -0.1% |
+| Return on loans above break-even | +3.1% | +3.2% | +2.9% to +3.5% |
+| Return above 120% loan-to-value | +0.2% | +0.1% | -0.9% to +1.0% |
+| Return up to 120% loan-to-value | +2.2% | +2.2% | +2.1% to +2.3% |
 | Default rate after an early late payment | 45% | 37% | 30% to 44% |
-| Loss given default, electric cars | 55% | 48% | 46% to 52% |
+| Loss given default, electric cars | 56% | 49% | 46% to 53% |
 
 **What holds.** The model ranked loans better than the credit score alone in all
 20 portfolios, and better than the random forest in 17. Loans priced below
@@ -615,11 +621,11 @@ the bootstrap interval in section 6, so that interval was a fair measure of luck
 
 **What was partly luck.** Four numbers fall outside the range of all 20 redraws:
 the 45% default rate after an early late payment, the
-55% loss on electric cars, and the effects of direct loans and loan
+56% loss on electric cars, and the effects of direct loans and loan
 length (section 7). The averages are better estimates.
 
 **What one vintage could not show.** The method predicted too much loss in all 20
-redraws, by 13% on average. It learned from 2022-2023 loans,
+redraws, by 14% on average. It learned from 2022-2023 loans,
 which I simulated as slightly riskier than 2024. A real lender faces the same problem
 when the economy improves. The error is on the safe side for reserves, but it also makes
 some loans look more underpriced than they are.
@@ -641,7 +647,7 @@ vehicle class filters:
 1. **Price on risk within tiers.** Flag applications whose APR is below the
    break-even APR, starting with new-car loans to prime and super prime borrowers,
    and either reprice them or require more money down. For the 2024 loans this was
-   worth at most $253K over 24 months
+   worth at most $255K over 24 months
    (4% of their profit), if every borrower accepted.
    Document the reason, because it would reach older borrowers most (section 9).
 2. **Charge for loan-to-value.** Raise the APR as LTV rises, or require more money
@@ -664,16 +670,18 @@ vehicle class filters:
 
 - The data is simulated. Effects such as the size of the gig-work penalty come
   from my assumptions, not from evidence.
-- The 24-month window misses later defaults, especially on 72-84 month loans.
-  Balances still open at month 24 are counted at full value, even if late.
+- The 24-month window misses later defaults, especially on 72-84 month loans, and
+  charges the whole booking cost to the first two years. Balances still open at
+  month 24 are counted at full value, even if late.
 - The train/test split is by origination year. In real time, the 24-month results
   of late-2023 loans would not be known until late 2025, so a lender could not
   have used them to score 2024 applications.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
   Section 8 shows how much the pricing results depend on it.
 - No macroeconomic variables (unemployment, interest rates) are in the model.
-- Returns leave out the extra capital and collection staff that risky loans need,
-  so subprime looks better here than it would on a lender's books.
+- Returns leave out late fees, and also the extra capital and collection staff that
+  risky loans need, so subprime probably looks better here than it would on a
+  lender's books.
 - The fair-lending check covers age only. A real lender must also consider race,
   sex and other protected traits.
 - Next steps: test the pipeline on the loan-level files lenders publish through the

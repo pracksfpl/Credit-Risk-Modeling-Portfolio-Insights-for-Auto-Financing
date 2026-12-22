@@ -25,8 +25,9 @@ def recoveries():
 
 def test_loss_after_auction_and_fees(recoveries):
     # B sold for more than the debt and fees: the surplus is the borrower's.
+    # C was never recovered, so the lender loses the balance and the fees.
     assert loss_on_default(recoveries).tolist() == [5_900, 0, 10_900]
-    assert loss_given_default(recoveries).tolist() == pytest.approx([0.59, 0, 1.0])
+    assert loss_given_default(recoveries).tolist() == pytest.approx([0.59, 0, 1.09])
 
 
 def test_lower_auction_prices_raise_the_loss(recoveries):

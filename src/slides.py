@@ -32,6 +32,7 @@ OUTPUT_NAME = "auto_loan_credit_risk.pptx"
 NAVY = RGBColor(0x0E, 0x2A, 0x4F)
 BLUE = RGBColor(0x25, 0x7D, 0xE0)
 ORANGE = RGBColor(0xF4, 0x72, 0x30)
+DARK_ORANGE = RGBColor(0xC2, 0x41, 0x0C)   # for text, which needs more contrast
 AQUA = RGBColor(0x00, 0xB8, 0x94)
 INK = RGBColor(0x19, 0x19, 0x19)
 MUTED = RGBColor(0x66, 0x66, 0x66)
@@ -238,8 +239,7 @@ def title_slide(deck, r):
     slide = deck.slides.add_slide(deck.slide_layouts[6])   # blank
     add_panel(slide, (0, 0, 13.333, 7.5), fill=NAVY)
     add_panel(slide, (0.9, 4.15, 1.6, 0.08), fill=BLUE)
-    add_text(slide, (0.85, 1.5, 11.5, 2.5),
-             ["Credit Risk Modeling and Portfolio Insights for Auto Financing"],
+    add_text(slide, (0.85, 1.5, 11.5, 2.5), [config.TITLE],
              size=40, bold=True, color=WHITE, anchor=MSO_ANCHOR.BOTTOM)
     lines = [f"Predicting 24-month default on a simulated portfolio of "
              f"{count(r.portfolio['loans'])} auto loans"]
@@ -265,7 +265,7 @@ def summary_slide(deck, r):
              signed_pct(r.pricing["underpriced_return"]),
              f"annual return on the {pct(r.pricing['underpriced_share'], 0)} of "
              "loans priced below the model's break-even APR "
-             f"({pct(config.COST_OF_FUNDS)} funding cost)", color=ORANGE)
+             f"({pct(config.COST_OF_FUNDS)} funding cost)", color=DARK_ORANGE)
     add_text(slide, (0.6, 5.6, 12.1, 1.0), [
         "Recommendation: check every APR against the model's break-even APR, "
         "starting with new cars; charge more as loan-to-value rises; and act on the "
@@ -322,7 +322,7 @@ def tier_slide(deck, r):
          {"size": 32, "bold": True, "color": BLUE, "space_after": 0}),
         ("super prime default rate", {"size": 15, "space_after": 18}),
         (pct(tiers.loc["Deep Subprime", "default_rate"], 0),
-         {"size": 32, "bold": True, "color": ORANGE, "space_after": 0}),
+         {"size": 32, "bold": True, "color": DARK_ORANGE, "space_after": 0}),
         ("deep subprime default rate", {"size": 15, "space_after": 18}),
         (f"Subprime tiers are {pct(subprime)} of dollars lent.", {"size": 15}),
     ])
@@ -337,7 +337,7 @@ def shade(value, top=0.6):
     share = min(max(value / top, 0), 1)
     low, high = (0xF2, 0xF8, 0xFE), (0x0E, 0x3D, 0x7E)
     fill = RGBColor(*[int(a + (b - a) * share) for a, b in zip(low, high)])
-    return fill, WHITE if share > 0.45 else INK
+    return fill, WHITE if share > 0.65 else INK
 
 
 def within_tier_slide(deck, r):
@@ -497,7 +497,7 @@ def example_slide(deck, r):
                                   "space_after": 0}),
         ("Loan A: APR minus break-even. Room for profit.",
          {"size": 16, "space_after": 30}),
-        (signed_pct(margins[1]), {"size": 36, "bold": True, "color": ORANGE,
+        (signed_pct(margins[1]), {"size": 36, "bold": True, "color": DARK_ORANGE,
                                   "space_after": 0}),
         ("Loan B: APR minus break-even. Expected to lose money.", {"size": 16}),
     ])
@@ -524,7 +524,7 @@ def pricing_slide(deck, r):
     add_text(slide, (9.6, 1.95, 2.9, 4.6), [
         (pct(pr["underpriced_share"], 0), {**big, "color": BLUE}),
         ("of 2024 loans are priced below break-even", {"size": 15, "space_after": 14}),
-        (signed_pct(pr["underpriced_return"]), {**big, "color": ORANGE}),
+        (signed_pct(pr["underpriced_return"]), {**big, "color": DARK_ORANGE}),
         (f"annual return on them (95% interval {signed_pct(low)} to "
          f"{signed_pct(high)}), against {signed_pct(pr['priced_return'])} for the rest",
          {"size": 15, "space_after": 14}),
@@ -532,10 +532,12 @@ def pricing_slide(deck, r):
         ("of them are for new cars", {"size": 15}),
     ])
     funding = r.tables["funding_sensitivity"].iloc[2]
-    add_footnote(slide, f"Assumes a {pct(config.COST_OF_FUNDS)} funding cost; at "
-                        f"{pct(funding['cost_of_funds'])}, "
+    add_footnote(slide, f"My assumptions: funding {pct(config.COST_OF_FUNDS)} and "
+                        f"servicing {pct(config.SERVICING_COST, 2)} a year, "
+                        f"{money(config.ORIGINATION_COST)} to book a loan. With "
+                        f"funding at {pct(funding['cost_of_funds'])}, "
                         f"{pct(funding['underpriced_share'], 0)} of loans fall below "
-                        "break-even. 0% promotions count at the subsidized rate.")
+                        "break-even.")
 
 
 def ltv_slide(deck, r):
@@ -575,7 +577,7 @@ def stress_slide(deck, r):
         (f"Default odds +{pct(config.STRESS_ODDS_MULTIPLIER - 1, 0)}, auction "
          f"prices -{pct(config.STRESS_PRICE_SHOCK, 0)}", {"size": 15}),
         (f"{money(p['stress_base_el'])} \u2192 {money(p['stress_el'])}",
-         {"size": 24, "bold": True, "color": ORANGE}),
+         {"size": 24, "bold": True, "color": DARK_ORANGE}),
         (f"Reserves cover the expected {money(p['stress_base_el'])}. The extra "
          f"{money(p['stress_el'] - p['stress_base_el'])} has to come from capital.",
          {"size": 15}),
@@ -592,7 +594,7 @@ def early_slide(deck, r):
     add_stat(slide, (0.6, 1.9, 3.85, 3.3), pct(e["flagged_default_rate"], 0),
              f"default rate for loans with a late payment in months 1-6 "
              f"({pct(typical, 0)} on average in {REDRAWS} new portfolios)",
-             color=ORANGE)
+             color=DARK_ORANGE)
     add_stat(slide, (4.74, 1.9, 3.85, 3.3), pct(e["clean_default_rate"]),
              "default rate for loans with no late payment")
     add_stat(slide, (8.88, 1.9, 3.85, 3.3),
@@ -687,7 +689,7 @@ def limits_slide(deck, r):
         deck, "Limitations and next steps",
         "Be direct about the simulated data; expect questions on it.")
     add_text(slide, (0.6, 1.75, 5.9, 0.45), ["Limitations"], size=20, bold=True,
-             color=ORANGE)
+             color=DARK_ORANGE)
     add_bullets(slide, (0.6, 2.35, 5.8, 4.4), [
         "Synthetic data: relationships come from my assumptions",
         "Every loan was approved, so declined applicants are unknown (reject "
@@ -754,7 +756,7 @@ def build_deck(results):
                  recommendation_slide, limits_slide, benchmark_slide, fairness_slide]:
         make(deck, results)
     properties = deck.core_properties
-    properties.title = "Credit Risk Modeling and Portfolio Insights for Auto Financing"
+    properties.title = config.TITLE
     properties.author = results.author
     properties.last_modified_by = results.author
     fixed = datetime.datetime(2026, 1, 1)

@@ -180,7 +180,8 @@ default rate {pct(p['default_rate'], 2)}.
 - Some application fields are missing, as they would be in real data.
 
 Before modeling, `src/validate.py` checks keys, value ranges, the loan payment
-formula, gaps in payment histories and that every default has a recovery record.
+formula, gaps in payment histories, that every payment reconciles with the balance
+and that every default has a recovery record.
 
 **Monthly roll rates** (where a loan goes the next month):
 
@@ -520,8 +521,9 @@ Expected loss = PD x LGD x EAD, estimated from training-vintage defaults only:
 
 - **PD** (probability of default) comes from the model.
 - **LGD** (loss given default) is the share of the balance not recovered after
-  the auction and fees. A linear regression on vehicle class and loan-to-value
-  predicts it: each extra 10 points of LTV adds
+  the auction and {money(config.REPO_COSTS)} of repossession fees. A linear
+  regression on vehicle class and loan-to-value predicts it: each extra 10 points
+  of LTV adds
   {p['lgd_per_10pt_ltv'] * 100:.1f} points of LGD. If a car sells for more than
   the debt and fees, the surplus belongs to the borrower, not the lender.
 - **EAD** (exposure at default) is the scheduled balance after
@@ -550,7 +552,7 @@ def return_section(r):
     first, last = prime.iloc[0], prime.iloc[-1]
     return f"""### Where the risk and the profit are
 
-Return here is realized 24-month profit (interest earned minus funding at
+Return here is realized 24-month profit (interest collected minus funding at
 {pct(config.COST_OF_FUNDS)}, servicing, fees and losses) per year of average
 balance.
 
@@ -581,6 +583,7 @@ def pricing_section(r):
              pct(row.avg_break_even_apr), return_with_interval(row), money(row.profit)]
             for row in groups.itertuples()]
     inside, bands = expected_inside_interval(r)
+    how_many = "all" if inside == bands else f"{inside} of"
     far_below = r.tables["return_by_margin"].iloc[0]
     return f"""### Is each loan priced for its risk?
 
@@ -590,9 +593,12 @@ For every loan I solved for the APR at which expected profit is zero:
 break-even APR = funding + servicing + (expected loss + origination cost) / balance
 ```
 
-The balance is measured in dollar-years ($1 owed for one year). It allows for
-defaults that stop paying partway through and for early payoffs, which cut the
-average balance by {pct(1 - pr['balance_factor'], 0)}.
+My cost assumptions are {pct(config.COST_OF_FUNDS)} a year for funding,
+{pct(config.SERVICING_COST, 2)} of the balance a year for servicing and
+{money(config.ORIGINATION_COST)} to book a loan. The balance is measured in
+dollar-years ($1 owed for one year). It allows for defaults that stop paying partway
+through and for early payoffs, which cut the average balance by
+{pct(1 - pr['balance_factor'], 0)}.
 
 On the 2024 vintage, which played no part in building the model:
 
@@ -606,7 +612,7 @@ less.
 
 **Can the break-even rate be trusted?** I sorted the 2024 loans by the gap between
 their APR and their break-even APR. Realized returns rise with the gap and land close
-to what the model expected: in {inside} of {bands} groups the expected return is
+to what the model expected: in {how_many} {bands} groups the expected return is
 inside the 95% interval. Loans less than a point short roughly broke even, so the
 money was lost on the {count(far_below['loans'])} loans that were further below.
 
@@ -632,11 +638,12 @@ def new_car_text(r):
     share = underpriced_grid(r)["New"]
     return f"""**Most underpriced loans are for new cars.** New cars are
 {pct(loans['New'] / loans.sum(), 0)} of the 2024 loans, but
-{pct(pr['new_share_of_underpriced'], 0)} of the underpriced ones and
-{pct(pr['new_share_of_shortfall'], 0)} of the {money(pr['shortfall'])} those loans were
-expected to fall short. New-car rates are so competitive that a little extra risk
-wipes out the margin: {pct(share['Super Prime'], 0)} of super prime new-car loans are
-below break-even, and {pct(share['Prime'], 0)} of prime ones."""
+{pct(pr['new_share_of_underpriced'], 0)} of the underpriced ones. Raising every
+underpriced loan to its break-even APR would have brought in {money(pr['shortfall'])}
+more interest over 24 months, {pct(pr['new_share_of_shortfall'], 0)} of it from new
+cars. New-car rates are so competitive that a little extra risk wipes out the
+margin: {pct(share['Super Prime'], 0)} of super prime new-car loans are below
+break-even, and {pct(share['Prime'], 0)} of prime ones."""
 
 
 def ltv_text(r):
@@ -873,16 +880,18 @@ vehicle class filters:
 
 - The data is simulated. Effects such as the size of the gig-work penalty come
   from my assumptions, not from evidence.
-- The 24-month window misses later defaults, especially on 72-84 month loans.
-  Balances still open at month 24 are counted at full value, even if late.
+- The 24-month window misses later defaults, especially on 72-84 month loans, and
+  charges the whole booking cost to the first two years. Balances still open at
+  month 24 are counted at full value, even if late.
 - The train/test split is by origination year. In real time, the 24-month results
   of late-2023 loans would not be known until late 2025, so a lender could not
   have used them to score 2024 applications.
 - Funding cost is one flat rate, although market rates rose sharply in 2022-2023.
   Section 8 shows how much the pricing results depend on it.
 - No macroeconomic variables (unemployment, interest rates) are in the model.
-- Returns leave out the extra capital and collection staff that risky loans need,
-  so subprime looks better here than it would on a lender's books.
+- Returns leave out late fees, and also the extra capital and collection staff that
+  risky loans need, so subprime probably looks better here than it would on a
+  lender's books.
 - The fair-lending check covers age only. A real lender must also consider race,
   sex and other protected traits.
 - Next steps: test the pipeline on the loan-level files lenders publish through the
@@ -908,7 +917,7 @@ python run_pipeline.py
 
 
 def build_markdown(r):
-    title = ("# Credit Risk Modeling and Portfolio Insights for Auto Financing\n\n"
+    title = (f"# {config.TITLE}\n\n"
              "*Predicting 24-month default on a simulated auto-loan portfolio*")
     if r.author:
         title += f"\n\n**{r.author}**"

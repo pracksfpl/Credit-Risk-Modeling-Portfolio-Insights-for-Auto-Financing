@@ -56,9 +56,9 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | loan_id | Loan key |
 | month_on_book | 1 to 24 |
 | scheduled_payment | Payment due, $ |
-| amount_paid | Cash received, $ (catch-up and payoff included) |
+| amount_paid | Cash received, $ (part payments, catch-up and payoff included) |
 | days_past_due | 0, 30, 60 or 90 (90 = default, history stops) |
-| balance | Balance after the month, $ |
+| balance | Principal still owed after the month, $ (missed payments add no late fees or extra interest) |
 | paid_off | 1 if the loan was paid off early this month |
 
 ## recoveries.csv
@@ -93,7 +93,7 @@ All data is synthetic. Raw tables are written to `data/raw/` by
 | pd_logistic, pd_forest | Each model's probability of default (out-of-fold for training vintages) |
 | pd | The chosen model's probability of default |
 | pd_early | Early-warning model's probability of default in months 7-24 (blank if no longer open) |
-| lgd | Predicted share of the balance lost on a default (regression on vehicle class and ltv) |
+| lgd | Predicted share of the balance lost on a default, fees included (regression on vehicle class and ltv) |
 | ead | Scheduled balance after the typical number of payments made before default, $ |
 | expected_loss | pd x lgd x ead |
 | net_loss | Realized loss on a default after auction and fees, $ (0 if no default) |

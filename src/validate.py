@@ -70,6 +70,19 @@ def validate_tables(tables):
     check((ordered.loc[closed, "month_on_book"] == last_month[closed]).all(),
           "activity recorded after a loan closed")
 
+    # The books must balance: the scheduled balance, less any cash sent beyond the
+    # payments already counted in it, is what the borrower still owes.
+    terms = ordered[["loan_id"]].merge(loans, on="loan_id")
+    payments_made = (ordered["month_on_book"] - ordered["days_past_due"] / 30).to_numpy()
+    scheduled = finance.remaining_balance(terms["loan_amount"], terms["apr"],
+                                          terms["term_months"], payments_made)
+    cash = ordered.groupby("loan_id")["amount_paid"].cumsum()
+    extra = cash - payments_made * ordered["scheduled_payment"]
+    still_open = ordered["paid_off"] == 0
+    check(np.allclose((scheduled - extra)[still_open], ordered["balance"][still_open],
+                      atol=1),
+          "payments do not reconcile with balances")
+
     # Every default has exactly one recovery record.
     defaulted = set(payments.loc[payments["days_past_due"] >= config.DEFAULT_DPD,
                                  "loan_id"])

@@ -1,8 +1,8 @@
 """Turn the report's Markdown into a PDF with reportlab.
 
 Only handles what the report uses: headings, paragraphs, bullet and numbered
-lists, tables, images with captions, code blocks, quotes and page breaks. Blocks
-must be separated by a blank line.
+lists, tables, images with captions, code blocks and quotes. Blocks must be
+separated by a blank line.
 """
 
 import re
@@ -17,8 +17,10 @@ from reportlab.lib.units import inch
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable,
-                                PageBreak, Paragraph, Preformatted,
-                                SimpleDocTemplate, Spacer, Table, TableStyle)
+                                Paragraph, Preformatted, SimpleDocTemplate, Spacer,
+                                Table, TableStyle)
+
+from src import config
 
 rl_config.invariant = 1   # no timestamps, so rebuilding gives the same file
 
@@ -151,8 +153,6 @@ def parse(markdown, base_dir, styles):
         elif block.startswith("> "):
             text = " ".join(line.removeprefix("> ") for line in lines)
             story.append(Paragraph(inline(text), styles["quote"]))
-        elif block == "<!-- pagebreak -->":
-            story.append(PageBreak())
         else:
             story.append(Paragraph(inline(" ".join(lines)), styles["body"]))
     return story
@@ -170,7 +170,7 @@ def markdown_to_pdf(markdown, output, base_dir):
     document = SimpleDocTemplate(
         str(output), pagesize=letter, leftMargin=0.9 * inch,
         rightMargin=0.9 * inch, topMargin=0.8 * inch, bottomMargin=0.8 * inch,
-        title="Credit Risk Modeling and Portfolio Insights for Auto Financing")
+        title=config.TITLE, author=config.AUTHOR)
     document.build(parse(markdown, Path(base_dir), make_styles()),
                    onFirstPage=page_number, onLaterPages=page_number)
     return document.page

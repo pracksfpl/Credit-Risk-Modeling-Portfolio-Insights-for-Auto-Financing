@@ -8,14 +8,16 @@ import pandas as pd
 from src import config
 
 
-def _to_builtin(value):
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (np.floating,)):
-        return float(value)
-    if isinstance(value, np.bool_):
-        return bool(value)
-    raise TypeError(f"cannot store {type(value)} in metrics.json")
+def _plain(value):
+    """Plain Python values. Ten digits are kept, because the ones after that can
+    change with the number of processor cores."""
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    return float(f"{value:.10g}") if isinstance(value, float) else value
 
 
 def save_metrics(section, values):
@@ -25,9 +27,9 @@ def save_metrics(section, values):
     disagree with the code.
     """
     metrics = load_metrics() if config.METRICS_FILE.exists() else {}
-    metrics[section] = values
+    metrics[section] = _plain(values)
     config.METRICS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(metrics, indent=2, default=_to_builtin)
+    text = json.dumps(metrics, indent=2)
     config.METRICS_FILE.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 

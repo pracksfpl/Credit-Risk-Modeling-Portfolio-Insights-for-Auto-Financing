@@ -307,12 +307,16 @@ def next_state(state, p_miss, p_roll_30, p_roll_60, rng):
     return new
 
 
-def installments_paid(state, new, rng):
-    """How many monthly payments each borrower sent in this month."""
+def installments_paid(state, new, part_paid, rng):
+    """How many monthly payments each borrower sends this month.
+
+    Some borrowers who miss a payment still send part of it (`part_paid`). When
+    they catch up they owe this month's payment and the missed ones, less that.
+    """
     paid = np.zeros(len(state))
     paid[(new == state) & (state < 3)] = 1.0
-    paid[(state == 1) & (new == 0)] = 2.0     # this payment plus the missed one
-    paid[(state == 2) & (new == 0)] = 3.0
+    caught_up = (state > 0) & (new == 0)
+    paid[caught_up] = (1 + state - part_paid)[caught_up]
     partial = (state == 0) & (new == 1) & (rng.random(len(state)) < 0.30)
     paid[partial] = rng.uniform(0.2, 0.8, partial.sum())
     return paid
@@ -341,6 +345,7 @@ def simulate_payments(borrowers, vehicles, loans, rng):
     state = np.zeros(n, dtype=int)
     shocked = np.zeros(n, dtype=bool)
     active = np.ones(n, dtype=bool)
+    part_paid = np.zeros(n)     # share of a missed payment that was still sent
     records = []
     for month in range(1, config.PERFORMANCE_MONTHS + 1):
         shocked |= rng.random(n) < shock_rate
@@ -361,9 +366,11 @@ def simulate_payments(borrowers, vehicles, loans, rng):
 
         # Borrowers who are current sometimes pay off the whole loan early.
         payoff = (state == 0) & (new == 0) & (rng.random(n) < payoff_rate)
-        balance = finance.remaining_balance(amount, apr, term, month - new)
-        paid = installments_paid(state, new, rng) * installment
-        paid = np.where(payoff, installment + balance, paid)
+        sent = installments_paid(state, new, part_paid, rng)
+        part_paid = np.where(new == 0, 0.0, np.where(state == 0, sent, part_paid))
+        balance = (finance.remaining_balance(amount, apr, term, month - new)
+                   - part_paid * installment)
+        paid = np.where(payoff, installment + balance, sent * installment)
         balance = np.where(payoff, 0.0, balance)
 
         records.append(pd.DataFrame({

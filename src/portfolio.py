@@ -47,8 +47,9 @@ def loss_on_default(recoveries, price_shock=0.0):
 
 
 def loss_given_default(recoveries, price_shock=0.0):
-    share = loss_on_default(recoveries, price_shock) / recoveries["balance_at_default"]
-    return share.clip(upper=1)
+    """Loss as a share of the balance. It passes 100% when a car is never
+    recovered, because the lender still pays the fees."""
+    return loss_on_default(recoveries, price_shock) / recoveries["balance_at_default"]
 
 
 def fit_loss_model(df, recoveries, price_shock=0.0):

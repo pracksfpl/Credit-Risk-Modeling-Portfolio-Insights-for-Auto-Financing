@@ -5,169 +5,169 @@
     "early_champion": "logistic",
     "early_champion_name": "Logistic Regression",
     "train_loans": 10270,
-    "train_default_rate": 0.06815968841285297,
+    "train_default_rate": 0.06815968841,
     "test_loans": 4730,
-    "test_default_rate": 0.06553911205073996,
-    "log_loss_straight": 0.21603258653314478,
-    "log_loss_curved": 0.21498192075887657
+    "test_default_rate": 0.06553911205,
+    "log_loss_straight": 0.2160325865,
+    "log_loss_curved": 0.2149819208
   },
   "test": {
     "models": {
       "Logistic Regression": {
-        "auc": 0.777363158662969,
-        "gini": 0.554726317325938,
-        "ks": 0.4339074587651438,
-        "pr_auc": 0.23927269094987225,
-        "brier": 0.05556409208100979,
-        "log_loss": 0.20786730402114317,
-        "mean_predicted": 0.06810944644851427,
-        "actual_rate": 0.06553911205073996,
-        "auc_ci_low": 0.7483301328266505,
-        "auc_ci_high": 0.8037325355833895
+        "auc": 0.7773631587,
+        "gini": 0.5547263173,
+        "ks": 0.4339074588,
+        "pr_auc": 0.2392726909,
+        "brier": 0.05556409208,
+        "log_loss": 0.207867304,
+        "mean_predicted": 0.06810944645,
+        "actual_rate": 0.06553911205,
+        "auc_ci_low": 0.7483301328,
+        "auc_ci_high": 0.8037325356
       },
       "Random Forest": {
-        "auc": 0.774022770398482,
-        "gini": 0.548045540796964,
-        "ks": 0.44041745730550286,
-        "pr_auc": 0.23078606440613528,
-        "brier": 0.05595287914355728,
-        "log_loss": 0.2093618630265526,
-        "mean_predicted": 0.06912546089638767,
-        "actual_rate": 0.06553911205073996,
-        "auc_ci_low": 0.7445170194158834,
-        "auc_ci_high": 0.8006245306879467
+        "auc": 0.7740227704,
+        "gini": 0.5480455408,
+        "ks": 0.4404174573,
+        "pr_auc": 0.2307860644,
+        "brier": 0.05595287914,
+        "log_loss": 0.209361863,
+        "mean_predicted": 0.0691254609,
+        "actual_rate": 0.06553911205,
+        "auc_ci_low": 0.7445170194,
+        "auc_ci_high": 0.8006245307
       },
       "Credit score only": {
-        "auc": 0.7608546197635382,
-        "gini": 0.5217092395270764,
-        "ks": 0.4034666472047876,
-        "pr_auc": 0.22163941934874576,
-        "brier": 0.05624194832458441,
-        "log_loss": 0.21219865744225513,
-        "mean_predicted": 0.06895406980871222,
-        "actual_rate": 0.06553911205073996,
-        "auc_ci_low": 0.7317848978574426,
-        "auc_ci_high": 0.7885040465192268
+        "auc": 0.7608546198,
+        "gini": 0.5217092395,
+        "ks": 0.4034666472,
+        "pr_auc": 0.2216394193,
+        "brier": 0.05624194832,
+        "log_loss": 0.2121986574,
+        "mean_predicted": 0.06895406981,
+        "actual_rate": 0.06553911205,
+        "auc_ci_low": 0.7317848979,
+        "auc_ci_high": 0.7885040465
       }
     },
     "champion_vs": {
       "Random Forest": [
-        -0.004992606469168312,
-        0.011768040751243975
+        -0.004992606469,
+        0.01176804075
       ],
       "Credit score only": [
-        0.0015994430306653627,
-        0.030336987375281378
+        0.001599443031,
+        0.03033698738
       ]
     },
-    "calibration_margin": 0.007179788167137414,
-    "psi": 0.006265303652887912,
-    "top_decile_capture": 0.3870967741935484,
-    "top_two_decile_capture": 0.5709677419354838,
+    "calibration_margin": 0.007179788167,
+    "psi": 0.006265303653,
+    "top_decile_capture": 0.3870967742,
+    "top_two_decile_capture": 0.5709677419,
     "top_three_decile_capture": 0.7,
-    "top_decile_rate": 0.2536997885835095,
-    "bottom_half_rate": 0.021987315010570826
+    "top_decile_rate": 0.2536997886,
+    "bottom_half_rate": 0.02198731501
   },
   "early_warning": {
     "loans": 4446,
-    "default_rate": 0.06387764282501125,
+    "default_rate": 0.06387764283,
     "origination": {
-      "auc": 0.7734702303199301,
-      "gini": 0.5469404606398602,
-      "ks": 0.4236418027627563,
-      "pr_auc": 0.22014003978480964,
-      "brier": 0.05490335184476834,
-      "log_loss": 0.2061195347287907,
-      "mean_predicted": 0.0677452275762217,
-      "actual_rate": 0.06387764282501125
+      "auc": 0.7734702303,
+      "gini": 0.5469404606,
+      "ks": 0.4236418028,
+      "pr_auc": 0.2201400398,
+      "brier": 0.05490335184,
+      "log_loss": 0.2061195347,
+      "mean_predicted": 0.06774522758,
+      "actual_rate": 0.06387764283
     },
     "early": {
-      "auc": 0.7988803798282245,
-      "gini": 0.5977607596564489,
-      "ks": 0.45955695731331764,
-      "pr_auc": 0.3318990286169049,
-      "brier": 0.05058890699594399,
-      "log_loss": 0.19262066642978293,
-      "mean_predicted": 0.06436253384412972,
-      "actual_rate": 0.06387764282501125
+      "auc": 0.7982915513,
+      "gini": 0.5965831027,
+      "ks": 0.4625975459,
+      "pr_auc": 0.331485051,
+      "brier": 0.05059027199,
+      "log_loss": 0.192728091,
+      "mean_predicted": 0.06447670671,
+      "actual_rate": 0.06387764283
     },
     "auc_gain": [
-      0.013745130442860343,
-      0.039116314821259726
+      0.01312726221,
+      0.03813281926
     ],
     "flagged_loans": 106,
-    "flagged_share": 0.02384165542060279,
-    "flagged_default_rate": 0.4528301886792453,
-    "clean_default_rate": 0.054377880184331796,
-    "flagged_capture": 0.16901408450704225
+    "flagged_share": 0.02384165542,
+    "flagged_default_rate": 0.4528301887,
+    "clean_default_rate": 0.05437788018,
+    "flagged_capture": 0.1690140845
   },
   "portfolio": {
     "loans": 15000,
     "originations": 487056043.0,
-    "default_rate": 0.06733333333333333,
+    "default_rate": 0.06733333333,
     "defaults": 1010,
-    "avg_credit_score": 699.3650569138547,
-    "avg_apr": 0.09307458666666667,
-    "avg_loan": 32470.402866666667,
-    "expected_loss": 12074117.229833402,
-    "el_rate": 0.02478999573737637,
-    "net_loss": 11866403.84,
-    "profit": 15435108.427369665,
-    "annual_return": 0.020864045504081545,
-    "avg_lgd": 0.4676773277781787,
-    "lgd_per_10pt_ltv": 0.0492493482617732,
+    "avg_credit_score": 699.3650569,
+    "avg_apr": 0.09307458667,
+    "avg_loan": 32470.40287,
+    "expected_loss": 12128891.57,
+    "el_rate": 0.02490245578,
+    "net_loss": 11775620.23,
+    "profit": 15294394.3,
+    "annual_return": 0.02067484373,
+    "avg_lgd": 0.4699882347,
+    "lgd_per_10pt_ltv": 0.04856573879,
     "payments_before_default": 12,
-    "subprime_share_of_originations": 0.09412388914759856,
-    "subprime_share_of_expected_loss": 0.32765746795224193,
-    "test_predicted_loss": 3708862.9005866535,
-    "test_actual_loss": 3432916.43,
+    "subprime_share_of_originations": 0.09412388915,
+    "subprime_share_of_expected_loss": 0.3275337322,
+    "test_predicted_loss": 3725923.624,
+    "test_actual_loss": 3405736.42,
     "test_actual_loss_interval": [
-      2986128.0377499997,
-      3854464.798
+      2962940.206,
+      3827772.166
     ],
-    "vintage_p_value": 0.3345649476246374,
-    "stress_base_el": 12074117.229833402,
-    "stress_el": 17844588.48662438,
-    "stress_increase": 0.4779207578449689
+    "vintage_p_value": 0.3345649476,
+    "stress_base_el": 12128891.57,
+    "stress_el": 17921499.85,
+    "stress_increase": 0.4775876054
   },
   "cutoff": {
     "best_cutoff": 0.42,
-    "test_approval_rate": 0.9964059196617336,
-    "test_profit": 6062190.9607224995,
-    "test_profit_approve_all": 5967352.86676,
-    "flag_cutoff": 0.070021234731529,
-    "flag_rate": 0.3014799154334038,
+    "test_approval_rate": 0.9964059197,
+    "test_profit": 6023230.832,
+    "test_profit_approve_all": 5928232.036,
+    "flag_cutoff": 0.07002123473,
+    "flag_rate": 0.3014799154,
     "true_positives": 217,
     "false_positives": 1209,
     "false_negatives": 93,
     "true_negatives": 3211,
     "recall": 0.7,
-    "precision": 0.15217391304347827
+    "precision": 0.152173913
   },
   "pricing": {
-    "balance_factor": 0.9082231439678856,
-    "underpriced_share": 0.11585623678646935,
-    "underpriced_return": -0.006742075063434882,
+    "balance_factor": 0.9082036598,
+    "underpriced_share": 0.1162790698,
+    "underpriced_return": -0.00684452657,
     "underpriced_return_interval": [
-      -0.013006364172994967,
-      -0.0013573476193458952
+      -0.01318591793,
+      -0.001420436861
     ],
-    "priced_return": 0.031075362972241775,
-    "shortfall": 252864.98604211674,
-    "new_share_of_underpriced": 0.8412408759124088,
-    "new_share_of_shortfall": 0.891515878879241,
+    "priced_return": 0.03089985046,
+    "shortfall": 254782.358,
+    "new_share_of_underpriced": 0.84,
+    "new_share_of_shortfall": 0.8910583205,
     "high_ltv_loans": 766,
-    "high_ltv_return": 0.0018560319482130903,
-    "other_ltv_return": 0.021997625328742946,
+    "high_ltv_return": 0.001584408556,
+    "other_ltv_return": 0.02181330058,
     "promo_loans": 399
   },
   "fair_lending": {
-    "auc_without": 0.7738296760710555,
-    "auc_with": 0.7734214061800269,
+    "auc_without": 0.7738296761,
+    "auc_with": 0.7734214062,
     "age_correlation": {
-      "credit_history_years": 0.8559412434886826,
-      "first_time_buyer": -0.2790103351502492,
-      "retired": 0.6238596731966174
+      "credit_history_years": 0.8559412435,
+      "first_time_buyer": -0.2790103352,
+      "retired": 0.6238596732
     }
   }
 }

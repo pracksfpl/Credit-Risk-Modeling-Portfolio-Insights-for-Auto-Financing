@@ -17,7 +17,8 @@ REPORT_DIR = ROOT / "reports"
 SLIDES_DIR = ROOT / "presentation"
 DASHBOARD_DIR = ROOT / "dashboard"
 
-# Name printed on the report and title slide. Leave blank to omit it.
+# Printed on the report and the title slide. Leave AUTHOR blank to omit a name.
+TITLE = "Credit Risk Modeling and Portfolio Insights for Auto Financing"
 AUTHOR = ""
 
 RANDOM_SEED = 42

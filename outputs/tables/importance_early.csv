@@ -1,23 +1,23 @@
 feature,label,importance,lowest,highest
-credit_score,Credit score,0.0762255,0.06531,0.0888114
-early_paid_ratio,Share of payments made in months 1-6,0.0109299,0.00865113,0.012459
-ltv,Loan-to-value,0.0104584,0.00581248,0.0159435
-dti_ratio,Debt-to-income,0.00977865,0.00227801,0.0153025
-employment_type,Employment type,0.00630607,-0.000950276,0.0142012
-early_max_dpd,Worst delinquency in months 1-6,0.00331827,-0.000392269,0.00649365
-channel,Dealer vs. direct,0.00325722,0.000496796,0.00850215
-pti_ratio,Payment-to-income,0.00258735,-0.000870237,0.00525902
-term_months,Loan term,0.00216031,-0.000214856,0.00434379
-revolving_utilization,Card utilization,0.00145684,-3.59555e-05,0.00267521
-num_delinquencies_2y,"Delinquencies, last 2 years",0.000498428,-0.0015303,0.00243975
-log_income,Annual income (log),0.000478056,-0.000132523,0.00147543
-early_late_months,Late months in months 1-6,0.000406188,-8.03976e-05,0.00172899
-recent_inquiries,Recent credit inquiries,0.000349359,-1.67863e-05,0.000652376
-months_underwater,Months underwater,0.000275512,-0.000720863,0.00151249
-vehicle_class,Vehicle class,2.70266e-05,-0.00381702,0.00177414
-condition,New vs. used,-9.77557e-05,-0.000442873,0.000208797
-num_open_accounts,Open accounts,-0.000126745,-0.000552181,0.000834898
-depreciation_rate,Depreciation rate,-0.000234926,-0.000919337,2.03044e-05
-employment_length_years,Years at job,-0.000253888,-0.0029164,0.00121691
-vehicle_age_years,Vehicle age,-0.00030309,-0.00114677,2.56354e-05
-home_ownership,Home ownership,-0.000766232,-0.00203468,0.000229778
+credit_score,Credit score,0.0768404,0.0662291,0.0898847
+early_paid_ratio,Share of payments made in months 1-6,0.0132853,0.00904075,0.0165445
+ltv,Loan-to-value,0.0106154,0.00580011,0.0160822
+dti_ratio,Debt-to-income,0.00984557,0.00252552,0.0151691
+employment_type,Employment type,0.00649034,-0.000746961,0.0145246
+channel,Dealer vs. direct,0.00327648,0.000593149,0.00863457
+pti_ratio,Payment-to-income,0.00247095,-0.00112733,0.00519134
+early_max_dpd,Worst delinquency in months 1-6,0.00215018,-0.000879956,0.00535925
+term_months,Loan term,0.00211805,-0.000182408,0.00442095
+revolving_utilization,Card utilization,0.00135983,-8.76962e-07,0.00245699
+num_delinquencies_2y,"Delinquencies, last 2 years",0.000528773,-0.00156187,0.00242976
+log_income,Annual income (log),0.00048723,-2.29834e-05,0.00152137
+recent_inquiries,Recent credit inquiries,0.000313304,-6.18785e-05,0.000632044
+months_underwater,Months underwater,0.00027227,-0.000611243,0.00157171
+early_late_months,Late months in months 1-6,0.00026981,-0.000260773,0.00132612
+vehicle_class,Vehicle class,2.05667e-05,-0.00369238,0.00180773
+condition,New vs. used,-4.03173e-05,-0.000303204,0.000193738
+num_open_accounts,Open accounts,-9.86472e-05,-0.000487591,0.000783655
+depreciation_rate,Depreciation rate,-0.000229609,-0.000740773,3.80708e-05
+employment_length_years,Years at job,-0.000303973,-0.00295174,0.00113705
+vehicle_age_years,Vehicle age,-0.000338798,-0.00119271,7.60221e-05
+home_ownership,Home ownership,-0.000767013,-0.00192777,0.000221826

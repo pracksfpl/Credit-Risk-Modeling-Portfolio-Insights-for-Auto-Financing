@@ -25,8 +25,8 @@ risk than it is paid for. Borrower, vehicle, loan and monthly payment data are
 - **Pricing:** assuming a 3.5% funding cost, 12% of 2024 loans were priced below the model's break-even APR and returned -0.7% a year (95% interval -1.3% to -0.1%), against +3.1% for the rest. 84% of them were for new cars.
 - **Loan-to-value:** the APR does not rise with it, although the risk does. Loans above 120% returned +0.2% a year, against +2.2% for all others.
 - **Concentration:** subprime tiers are 9.4% of dollars lent and 32.8% of expected loss.
-- **Stress test:** expected loss rises from $12.1M to $17.8M.
-- **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.799 on loans still open.
+- **Stress test:** expected loss rises from $12.1M to $17.9M.
+- **Early warning:** adding six months of payment history lifts AUC from 0.773 to 0.798 on loans still open.
 - **Luck check:** the pricing results held in all 20 new random portfolios I simulated. A few smaller numbers were partly luck; section 11 of the report lists them.
 
 <!-- results:end -->
@@ -50,10 +50,11 @@ macOS / Linux:
 ```
 
 Either script creates a virtual environment, installs `requirements.txt`, runs
-the whole pipeline (a few minutes) and then the tests. If your environment is
-already set up, `python run_pipeline.py` is enough. The random seed is fixed, so
-a rerun reproduces the same tables, figures and documents. Tested on Windows 11
-with Python 3.12; another operating system may differ in the last decimals.
+the whole pipeline and then the tests. The pipeline takes about 3 minutes on a
+20-core PC and 6 on 4 cores. If your environment is already set up,
+`python run_pipeline.py` is enough. The random seed is fixed, so a rerun
+reproduces the same tables, figures and documents. Tested on Windows 11 with
+Python 3.12; another operating system may differ in the last decimals.
 
 ## What the pipeline does
 
@@ -88,6 +89,8 @@ in [`src/config.py`](src/config.py). Column definitions are in the
   can be used in dollar calculations.
 - **Loss:** expected loss = PD x LGD x EAD, with LGD and EAD estimated from
   training-vintage defaults.
+- **Pricing:** a loan's break-even APR covers funding, servicing, booking cost and
+  expected loss. Loans priced below it are flagged.
 - **Realism:** average loan size, payment, APR, prime share and delinquency for
   2024 are compared with Experian and New York Fed figures in the report.
 
@@ -110,8 +113,9 @@ python -m pytest
 ```
 
 The tests cover the loan math (including 0% APR), data validation, leakage
-guards, the dashboard files and the slide layout. They also check that the report
-quotes the pipeline's numbers and that its written claims still hold.
+guards, the dashboard files and the slide layout. They recompute defaults, losses,
+profit and AUC straight from the raw files, and check that the report quotes the
+pipeline's numbers and that its written claims still hold.
 
 ## Limitations
 

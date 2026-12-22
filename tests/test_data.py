@@ -1,12 +1,13 @@
 """The generator and the data checks, on a small portfolio."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from src import config
 from src.features import (AGE_PROXIES, CATEGORICAL_FEATURES, EARLY_FEATURES,
-                          NUMERIC_FEATURES, TARGET, build_features)
-from src.generate_data import MAX_DTI, MAX_PTI, generate
+                          NUMERIC_FEATURES, TARGET, build_features, early_behavior)
+from src.generate_data import MAX_DTI, MAX_PTI, generate, installments_paid
 from src.validate import validate_tables
 
 N = 3_000
@@ -38,10 +39,21 @@ def test_validation_catches_broken_data(tables):
     loans.loc[0, "monthly_payment"] += 50
     loans.loc[1, "borrower_id"] = "missing"
     broken["loans"] = loans
+    payments = tables["payments"].copy()
+    payments.loc[0, "amount_paid"] += 50     # cash that never reaches the balance
+    broken["payments"] = payments
     with pytest.raises(ValueError) as error:
         validate_tables(broken)
     assert "monthly_payment" in str(error.value)
     assert "missing borrower" in str(error.value)
+    assert "do not reconcile" in str(error.value)
+
+
+def test_part_payments_are_credited():
+    """A $100-a-month borrower sends 40% of one payment, then catches up."""
+    late, current = np.array([1]), np.array([0])
+    sent = installments_paid(late, current, np.array([0.4]), np.random.default_rng(0))
+    assert sent.tolist() == pytest.approx([1.6])     # two payments less the 40%
 
 
 def test_default_rates_look_like_auto_lending(features):
@@ -103,14 +115,11 @@ def test_every_column_is_in_the_data_dictionary(tables, features):
 
 def test_early_features_ignore_later_months(tables):
     """Changing anything after month 6 must not change the early features."""
-    changed = dict(tables)
-    payments = tables["payments"].copy()
-    later = payments["month_on_book"] > config.EARLY_WINDOW
-    payments.loc[later, "amount_paid"] = 0.0
-    changed["payments"] = payments
-    before = build_features(tables).set_index("loan_id")[EARLY_FEATURES]
-    after = build_features(changed).set_index("loan_id")[EARLY_FEATURES]
-    pd.testing.assert_frame_equal(before, after)
+    changed = tables["payments"].copy()
+    later = changed["month_on_book"] > config.EARLY_WINDOW
+    changed.loc[later, ["amount_paid", "days_past_due"]] = [0.0, 90]
+    pd.testing.assert_frame_equal(early_behavior(tables["payments"]),
+                                  early_behavior(changed))
 
 
 def test_early_model_population_has_no_known_outcomes(features):

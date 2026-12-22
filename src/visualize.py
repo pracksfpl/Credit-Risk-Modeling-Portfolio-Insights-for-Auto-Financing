@@ -28,7 +28,6 @@ MODEL_COLORS = {"Logistic Regression": BLUE, "Random Forest": ORANGE,
 
 def set_style():
     plt.rcParams.update({
-        "font.family": ["Segoe UI", "DejaVu Sans"],
         "font.size": 10,
         "text.color": INK,
         "axes.labelcolor": MUTED,
@@ -68,6 +67,8 @@ def save(fig, name, note=None):
 
 
 def label_bars(ax, bars, values, fmt="{:.1%}", horizontal=False):
+    if not horizontal:
+        ax.margins(y=0.12)     # room for the numbers above the tallest bar
     for bar, value in zip(bars, values):
         if horizontal:
             ax.annotate(fmt.format(value),
@@ -106,7 +107,7 @@ def draw_heatmap(ax, name, title, xlabel):
             value = values.iat[i, j]
             if pd.notna(value):
                 ax.text(j, i, f"{value:.0%}", ha="center", va="center", fontsize=9,
-                        color="white" if value > 0.27 else INK)
+                        color="white" if value > 0.42 else INK)
     ax.set_xticks(range(values.shape[1]), values.columns)
     ax.set_yticks(range(values.shape[0]), values.index)
     ax.set_xlabel(xlabel)
@@ -158,7 +159,7 @@ def negative_equity():
         under = int((balance[1:] > value[1:]).sum())
         ax.plot(months, value, color=color, linewidth=2,
                 label=f"{vclass} value ({under} months underwater)")
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v / 1000:,.0f}k"))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v / 1000:,.0f}K"))
     ax.set_xlabel("Months since purchase")
     ax.set_xlim(0, 72)
     ax.set_ylim(0, None)
@@ -300,7 +301,7 @@ def return_by_tier_and_band():
                 continue
             ax.text(j, i, f"{value:+.1%}\nn={int(counts.loc[tier, band]):,}",
                     ha="center", va="center", fontsize=8.5,
-                    color="white" if value > 0.07 or value < -0.05 else INK)
+                    color="white" if value > 0.10 or value < -0.07 else INK)
     ax.set_xticks(range(len(bands)), bands)
     ax.set_yticks(range(len(tiers)), tiers)
     ax.set_xlabel("Model risk band (24-month PD)")
