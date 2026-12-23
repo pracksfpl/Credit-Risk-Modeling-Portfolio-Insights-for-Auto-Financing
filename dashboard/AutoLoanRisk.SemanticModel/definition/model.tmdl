@@ -7,3 +7,5 @@ model Model
 annotation __PBI_TimeIntelligenceEnabled = 0
 
 ref table Loans
+ref table Months
+ref table Predictors

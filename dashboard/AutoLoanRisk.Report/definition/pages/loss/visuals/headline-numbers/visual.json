@@ -1,0 +1,301 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/1.4.0/schema.json",
+  "name": "headline-numbers",
+  "position": {
+    "x": 16,
+    "y": 128,
+    "width": 1248,
+    "height": 80,
+    "z": 800,
+    "tabOrder": 800
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Expected Loss"
+                }
+              },
+              "queryRef": "Loans.Expected Loss",
+              "nativeQueryRef": "Expected Loss",
+              "displayName": "Expected Loss"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Actual Net Loss"
+                }
+              },
+              "queryRef": "Loans.Actual Net Loss",
+              "nativeQueryRef": "Actual Net Loss",
+              "displayName": "Actual Net Loss"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Average APR"
+                }
+              },
+              "queryRef": "Loans.Average APR",
+              "nativeQueryRef": "Average APR",
+              "displayName": "Average APR"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Return per Year"
+                }
+              },
+              "queryRef": "Loans.Return per Year",
+              "nativeQueryRef": "Return per Year",
+              "displayName": "Return per Year"
+            }
+          ]
+        }
+      }
+    },
+    "objects": {
+      "referenceLabel": [
+        {
+          "properties": {
+            "value": {
+              "expr": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Expected Loss Rate"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Expected Loss",
+            "id": "second-0",
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "properties": {
+            "value": {
+              "expr": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Actual Net Loss Rate"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Actual Net Loss",
+            "id": "second-1",
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "properties": {
+            "value": {
+              "expr": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "Break-Even APR"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Average APR",
+            "id": "second-2",
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "properties": {
+            "value": {
+              "expr": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Loans"
+                    }
+                  },
+                  "Property": "All Loans Return"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Return per Year",
+            "id": "second-3",
+            "data": [
+              {
+                "dataViewWildcard": {
+                  "matchingOption": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "referenceLabelTitle": [
+        {
+          "properties": {
+            "titleContentType": {
+              "expr": {
+                "Literal": {
+                  "Value": "'custom'"
+                }
+              }
+            },
+            "titleText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Share of dollars lent'"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Expected Loss",
+            "id": "second-0"
+          }
+        },
+        {
+          "properties": {
+            "titleContentType": {
+              "expr": {
+                "Literal": {
+                  "Value": "'custom'"
+                }
+              }
+            },
+            "titleText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Share of dollars lent'"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Actual Net Loss",
+            "id": "second-1"
+          }
+        },
+        {
+          "properties": {
+            "titleContentType": {
+              "expr": {
+                "Literal": {
+                  "Value": "'custom'"
+                }
+              }
+            },
+            "titleText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Break-even'"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Average APR",
+            "id": "second-2"
+          }
+        },
+        {
+          "properties": {
+            "titleContentType": {
+              "expr": {
+                "Literal": {
+                  "Value": "'custom'"
+                }
+              }
+            },
+            "titleText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'All loans'"
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "Loans.Return per Year",
+            "id": "second-3"
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Headline numbers'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

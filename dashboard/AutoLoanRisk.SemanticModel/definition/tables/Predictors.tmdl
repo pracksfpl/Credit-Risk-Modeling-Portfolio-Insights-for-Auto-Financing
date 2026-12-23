@@ -1,0 +1,26 @@
+table Predictors
+	lineageTag: 7aa748ef-3932-5d5a-a12d-11a7b690ccb7
+
+	column 'Predictor'
+		dataType: string
+		lineageTag: 273f4845-1fbc-5842-8466-534b3efa60ba
+		summarizeBy: none
+		sourceColumn: Predictor
+
+	column 'AUC Drop'
+		dataType: double
+		isHidden
+		lineageTag: 92a881bd-5ed2-5d87-ac8d-d5a96c29aef4
+		summarizeBy: none
+		sourceColumn: AUC Drop
+
+	partition Predictors = m
+		mode: import
+		source =
+				let
+				    Packed = Binary.FromText("Xc1NCsIwEIbh/ZwiB7CS2p+0S2ndKRTBA8R0wECaqelEqaeXxp3b54XvGwKO1jCF3fHWiT7QDN1GLBZDAXdyL6u6VXAm7TOm7KVdTHqQRQs93nlT6w1NiWVbwmmaHa0Teha8zj9WUsEVzWYjOuufEb2xuKRYqQY6HUYR2Tr70WzJp1AWOQw6Tf3dlHkDF/L8WET0I4a3Zgyp5HUOXw==", BinaryEncoding.Base64),
+				    Csv = Csv.Document(Binary.Decompress(Packed, Compression.Deflate), [Delimiter=",", Encoding=65001, QuoteStyle=QuoteStyle.Csv]),
+				    Headers = Table.PromoteHeaders(Csv, [PromoteAllScalars=true]),
+				    Typed = Table.TransformColumnTypes(Headers, {{"Predictor", type text}, {"AUC Drop", type number}}, "en-US")
+				in
+				    Typed

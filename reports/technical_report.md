@@ -725,22 +725,22 @@ dollar amounts.
 
 ## 13. Power BI dashboard
 
-`dashboard/AutoLoanRisk.pbip` has three pages, each with vintage, condition and
-vehicle class filters:
+`dashboard/AutoLoanRisk.pbip` has three pages. Five filters (loan year, new or used,
+credit tier, borrower segment and vehicle class) apply to all of them:
 
 - **Portfolio Overview** - default rate by credit tier, borrower segment and vehicle
-  class.
-- **Risk Drivers** - default rate by payment-to-income and loan-to-value, and
-  predicted versus actual defaults on the 2024 loans.
-- **Loss and Pricing** - return by tier and risk band, expected loss, and how many loans
-  are more than a point below break-even and what they earned.
+  class, and how fast defaults build up after a loan is made.
+- **Risk Drivers** - the model's key predictors, the default rate by payment-to-income
+  and loan-to-value within each tier, and predicted versus actual defaults on the 2024
+  loans.
+- **Loss and Pricing** - which tiers cause the losses, return by tier and risk band, and
+  how many 2024 loans are more than a point below break-even and what they earned.
 
-![Figure 12. The Portfolio Overview page. A preview drawn in Python from the dashboard's layout and data, not a Power BI screenshot.](../outputs/figures/dashboard_overview.png)
+![Figure 12. The Portfolio Overview page in Power BI Desktop.](../dashboard/screenshots/overview.png)
 
-The pages cover all three years until a vintage is chosen, so the pricing page counts
-19% of loans as underpriced, against 13% for
-2024 alone. I assume the same 3.5% funding cost in every year, and
-APRs were lower in 2022, when 31% of loans fell short.
+A rate from fewer than 100 loans is mostly luck, so the dashboard leaves it blank or
+shows it in grey. The test suite checks that the data inside the dashboard adds up to the
+numbers in this report.
 
 ## 14. Recommendations
 

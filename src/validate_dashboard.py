@@ -6,7 +6,8 @@ Two layers:
      rules below are a hand-copied subset of those published schemas
      (developer.microsoft.com/json-schemas/fabric/...).
   2. Cross-file checks the schemas cannot do: folder names match, referenced
-     paths exist, and every field a visual uses exists in the data model.
+     paths and the theme exist, and every field that a visual or a DAX measure
+     uses exists in the data model.
 
 Run:  python -m src.validate_dashboard
       python -m src.validate_dashboard --online   (also downloads Microsoft's
@@ -138,6 +139,7 @@ SCHEMAS = {
             **any_of("visualGroup", "parentGroupName", "filterConfig",
                      "isHidden", "annotations", "howCreated")}),
         "oneOf": [{"required": ["visual"]}, {"required": ["visualGroup"]}]},
+    "theme": {"type": "object", "required": ["name", "dataColors", "visualStyles"]},
 }
 
 
@@ -174,7 +176,7 @@ class Checker:
 # Semantic model (TMDL)
 # ---------------------------------------------------------------------------
 def read_model(checker, folder):
-    """Return {table: {"Measure": names, "Column": names}} and check the TMDL."""
+    """Return {table: {"Measure": {name: DAX}, "Column": names}}; check the TMDL."""
     definition = folder / "definition"
     for required in ("database.tmdl", "model.tmdl"):
         if not (definition / required).is_file():
@@ -185,22 +187,29 @@ def read_model(checker, folder):
         table = re.match(r"table (\S+)", text).group(1)
         measures = dict(re.findall(r"^\tmeasure '([^']+)' = (.+)$", text, re.M))
         columns = re.findall(r"^\tcolumn '([^']+)'", text, re.M)
-        tables[table] = {"Measure": set(measures), "Column": set(columns)}
-
-        for name, dax in measures.items():
-            for column in re.findall(rf"{table}\[([^\]]+)\]", dax):
-                if column not in columns:
-                    checker.add(path, f"measure '{name}' uses unknown column {column}")
-            for other in re.findall(r"(?<![\w\]])\[([^\]]+)\]", dax):
-                if other not in measures:
-                    checker.add(path, f"measure '{name}' uses unknown measure {other}")
+        tables[table] = {"Measure": measures, "Column": columns}
         for target in re.findall(r"sortByColumn: '([^']+)'", text):
             if target not in columns:
                 checker.add(path, f"sortByColumn points to unknown column {target}")
         check_embedded_data(checker, path, text, columns)
     if not tables:
         checker.add(definition / "tables", "no tables found")
+    check_measures(checker, definition / "tables", tables)
     return tables
+
+
+def check_measures(checker, path, tables):
+    """Every column and measure named in a DAX formula must exist."""
+    formulas = {name: dax for table in tables.values()
+                for name, dax in table["Measure"].items()}
+    for name, dax in formulas.items():
+        for table, column in re.findall(r"(\w+)\[([^\]]+)\]", dax):
+            if column not in tables.get(table, {}).get("Column", []):
+                checker.add(path, f"measure '{name}' uses unknown column "
+                                  f"{table}[{column}]")
+        for other in re.findall(r"(?<![\w\]])\[([^\]]+)\]", dax):
+            if other not in formulas:
+                checker.add(path, f"measure '{name}' uses unknown measure {other}")
 
 
 def embedded_csv(tmdl):
@@ -230,27 +239,38 @@ def check_embedded_data(checker, path, text, columns):
 # ---------------------------------------------------------------------------
 # Report (PBIR)
 # ---------------------------------------------------------------------------
-def check_fields(checker, path, visual, model):
-    """Every field a visual shows must exist in the model.
+def fields_in(node):
+    """Every (kind, table, name) of a field mentioned anywhere in a visual."""
+    if isinstance(node, dict):
+        for kind in ("Measure", "Column"):
+            ref = node.get(kind, {})
+            table = ref.get("Expression", {}).get("SourceRef", {}).get("Entity")
+            if table:
+                yield kind, table, ref.get("Property")
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from fields_in(child)
 
-    Sorting and cell colors may only use fields that the visual shows.
+
+def check_fields(checker, path, visual, model):
+    """Every field in a visual, its colors and its filters must exist in the model.
+
+    Sorting and formatting rules may only point at fields that the visual shows.
     """
+    for kind, table, name in fields_in(visual):
+        if name not in model.get(table, {}).get(kind, []):
+            checker.add(path, f"{kind} {table}[{name}] is not in the model")
     query = visual.get("visual", {}).get("query", {})
     shown = [projection for role in query.get("queryState", {}).values()
              for projection in role.get("projections", [])]
-    for projection in shown:
-        for kind, ref in projection.get("field", {}).items():
-            table = ref.get("Expression", {}).get("SourceRef", {}).get("Entity")
-            name = ref.get("Property")
-            if name not in model.get(table, {}).get(kind, set()):
-                checker.add(path, f"{kind} {table}[{name}] is not in the model")
     for sort in query.get("sortDefinition", {}).get("sort", []):
         if sort.get("field") not in [projection.get("field") for projection in shown]:
             checker.add(path, "sorted by a field the visual does not show")
     for name in re.findall(r'"(?:ExpressionName|metadata)": "([^"]+)"',
                            json.dumps(visual)):
         if name not in [projection.get("queryRef") for projection in shown]:
-            checker.add(path, f"colored by {name}, which the visual does not show")
+            checker.add(path, f"formatted by {name}, which the visual does not show")
 
 
 def check_page(checker, folder, model):
@@ -276,6 +296,24 @@ def check_page(checker, folder, model):
         check_fields(checker, path, visual, model)
     if len(names) != len(set(names)):
         checker.add(folder / "page.json", "duplicate visual names")
+    for link in page.get("visualInteractions", []):
+        for name in (link.get("source"), link.get("target")):
+            if name not in names:
+                checker.add(folder / "page.json", f"interaction with unknown {name}")
+
+
+def check_theme(checker, report, settings):
+    """The custom theme must be registered in report.json and its file must exist."""
+    theme = settings.get("themeCollection", {}).get("customTheme")
+    if theme is None:
+        return
+    paths = [item.get("path") for package in settings.get("resourcePackages", [])
+             for item in package.get("items", []) if item.get("name") == theme["name"]]
+    if not paths:
+        checker.add(report / "definition" / "report.json",
+                    f"theme {theme['name']} is not in resourcePackages")
+    for path in paths:
+        checker.check(report / "StaticResources" / theme["type"] / path, "theme")
 
 
 def validate(dashboard_dir=config.DASHBOARD_DIR, name="AutoLoanRisk"):
@@ -304,7 +342,8 @@ def validate(dashboard_dir=config.DASHBOARD_DIR, name="AutoLoanRisk"):
 
     for folder in (report, root / f"{name}.SemanticModel"):
         checker.check(folder / ".platform", "platform")
-    checker.check(definition / "report.json", "report")
+    check_theme(checker, report,
+                checker.check(definition / "report.json", "report") or {})
     checker.check(definition / "version.json", "version")
 
     pages = checker.check(definition / "pages" / "pages.json", "pages") or {}
@@ -339,6 +378,8 @@ def validate_online(dashboard_dir=config.DASHBOARD_DIR):
         if path.suffix not in (".json", ".pbip", ".pbir", ".pbism", ""):
             continue
         content = json.loads(path.read_text(encoding="utf-8"))
+        if "$schema" not in content:     # the theme file does not name its schema
+            continue
         schema = {"$ref": content["$schema"]}
         for error in Draft7Validator(schema, registry=registry).iter_errors(content):
             where = "/".join(str(part) for part in error.absolute_path) or "root"

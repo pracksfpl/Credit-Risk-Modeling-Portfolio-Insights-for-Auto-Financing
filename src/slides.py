@@ -785,28 +785,29 @@ def price_slide(deck, r):
 def dashboard_slide(deck, r):
     slide = new_slide(
         deck, "A Power BI dashboard lets managers slice the portfolio",
-        "If possible, switch to Power BI and demo the three pages live. The picture is "
-        "a preview I drew in Python from the same layout and data.")
+        "If possible, switch to Power BI and demo it live: pick a credit tier, follow a "
+        "page link (hold Ctrl) and show that the filter carries over. Clicking a bar also "
+        "filters the rest of the page.")
     picture = slide.shapes.add_picture(
-        str(config.FIGURE_DIR / "dashboard_overview.png"),
-        *inches((0.62, 1.72, 8.7, 8.7 * 744 / 1280)))
+        str(config.SCREENSHOT_DIR / "overview.png"), Inches(0.62), Inches(1.72),
+        width=Inches(8.7))
     picture.line.color.rgb = GRID
     picture._element.nvPicPr.cNvPr.set(
-        "descr", "Preview of the Portfolio Overview page: five headline numbers and "
-        "the default rate by credit tier, borrower segment and vehicle class")
+        "descr", "The Portfolio Overview page: five headline numbers, the default rate by "
+        "credit tier, borrower segment and vehicle class, and default curves by loan year")
     page = {"bold": True, "color": BLUE, "size": 18, "space_after": 2}
     add_text(slide, (9.6, 1.65, 3.2, 5.0), [
         ("Portfolio Overview", page),
         "Default rate by credit tier, borrower segment and vehicle class",
         ("Risk Drivers", page),
-        "Default rate by payment size and loan-to-value; predicted vs actual on 2024 "
+        "Key predictors, payment size and loan-to-value; predicted vs actual on 2024 "
         "loans",
         ("Loss and Pricing", page),
-        "Return by tier and risk band; expected loss; share and profit of loans to "
-        "reprice",
-        ("Filters", page), "Vintage, new or used, vehicle class"], size=15,
+        "Who causes the losses, return by risk band, and 2024 loans priced too low",
+        ("Filters on every page", page),
+        "Loan year, new or used, credit tier, borrower segment, vehicle class"], size=15,
         space_after=14)
-    add_footnote(slide, "Preview drawn in Python, not a Power BI screenshot. "
+    add_footnote(slide, "Orange: above the average default rate (dashed line). "
                  "File: dashboard/AutoLoanRisk.pbip")
 
 

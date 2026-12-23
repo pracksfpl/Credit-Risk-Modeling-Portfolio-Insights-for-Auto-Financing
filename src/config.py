@@ -19,6 +19,7 @@ MODEL_DIR = ROOT / "models"
 REPORT_DIR = ROOT / "reports"
 SLIDES_DIR = ROOT / "presentation"
 DASHBOARD_DIR = ROOT / "dashboard"
+SCREENSHOT_DIR = DASHBOARD_DIR / "screenshots"   # taken by hand in Power BI Desktop
 
 # Printed on the report and the title slide. Leave AUTHOR blank to omit a name.
 TITLE = "Credit Risk Modeling and Portfolio Insights for Auto Financing"

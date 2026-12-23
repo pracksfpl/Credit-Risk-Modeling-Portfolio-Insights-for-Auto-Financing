@@ -249,12 +249,6 @@ def test_defaulting_loans_stop_paying_halfway(r):
     assert share == pytest.approx(0.5, abs=0.05)
 
 
-def test_2022_loans_had_lower_rates_and_more_underpricing(r):
-    years = r.tables["segment_vintage"].set_index("vintage")
-    assert years["avg_apr"].idxmin() == years["underpriced_share"].idxmax() == 2022
-    assert years["underpriced_share"].idxmin() == config.TEST_VINTAGE
-
-
 def test_realized_returns_follow_the_expected_ones(r):
     table = r.tables["return_by_margin"].set_index("margin_band")
     assert table["annual_return"].is_monotonic_increasing

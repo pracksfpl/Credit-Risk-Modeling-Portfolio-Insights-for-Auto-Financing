@@ -3,9 +3,47 @@
   "themeCollection": {
     "baseTheme": {
       "name": "CY24SU10",
-      "reportVersionAtImport": "5.61",
-      "type": "SharedResources"
+      "type": "SharedResources",
+      "reportVersionAtImport": "5.61"
+    },
+    "customTheme": {
+      "name": "AutoLoanTheme.json",
+      "type": "RegisteredResources",
+      "reportVersionAtImport": "5.61"
     }
   },
-  "layoutOptimization": "None"
+  "layoutOptimization": "None",
+  "resourcePackages": [
+    {
+      "name": "RegisteredResources",
+      "type": "RegisteredResources",
+      "items": [
+        {
+          "name": "AutoLoanTheme.json",
+          "path": "AutoLoanTheme.json",
+          "type": "CustomTheme"
+        }
+      ]
+    }
+  ],
+  "objects": {
+    "outspacePane": [
+      {
+        "properties": {
+          "expanded": {
+            "expr": {
+              "Literal": {
+                "Value": "false"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "settings": {
+    "defaultFilterActionIsDataFilter": true,
+    "useStylableVisualContainerHeader": true,
+    "useEnhancedTooltips": true
+  }
 }

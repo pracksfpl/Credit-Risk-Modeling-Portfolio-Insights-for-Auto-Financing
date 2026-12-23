@@ -3,15 +3,14 @@
 import io
 import json
 import shutil
+from itertools import combinations
 
-import numpy as np
 import pandas as pd
 import pytest
 
 from src import config
-from src.dashboard_preview import measure, shades, show
-from src.export_powerbi import MEASURES, RED_TO_BLUE
-from src.results import MIN_LOANS
+from src.dashboard_pages import PAGES, SLICERS, report_pages
+from src.export_powerbi import fingerprint
 from src.utils import load_metrics
 from src.validate_dashboard import embedded_csv, validate
 
@@ -24,6 +23,9 @@ def test_dashboard_files_are_valid():
     assert validate() == []
 
 
+# ---------------------------------------------------------------------------
+# Numbers
+# ---------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def loans():
     """The loan data stored inside the dashboard."""
@@ -35,40 +37,70 @@ def test_dashboard_data_adds_up_to_the_report(loans):
     report = load_metrics()["portfolio"]
     assert len(loans) == report["loans"]
     assert loans["Defaulted"].mean() == pytest.approx(report["default_rate"])
+    assert loans["APR"].mean() == pytest.approx(report["avg_apr"], abs=5e-5)
     for column, name in [("Loan Amount", "originations"),
                          ("Expected Loss Amount", "expected_loss"),
                          ("Net Loss Amount", "net_loss"),
                          ("Profit Amount", "profit")]:
         assert loans[column].sum() == pytest.approx(report[name], rel=1e-4)
+    annual_return = loans["Profit Amount"].sum() / loans["Balance Years"].sum()
+    assert annual_return == pytest.approx(report["annual_return"], rel=1e-3)
 
 
-def test_preview_numbers_match_the_report(loans):
+def test_loans_priced_too_low_match_the_report(loans):
     metrics = load_metrics()
-    test_loans = loans[loans["Vintage"] == config.TEST_VINTAGE]
-    for name, group, expected in [
-            ("Default Rate", loans, metrics["portfolio"]["default_rate"]),
-            ("EL Rate", loans, metrics["portfolio"]["el_rate"]),
-            ("Annual Return", loans, metrics["portfolio"]["annual_return"]),
-            ("Average APR", loans, metrics["portfolio"]["avg_apr"]),
-            ("Underpriced Share", test_loans, metrics["pricing"]["underpriced_share"]),
-            ("Reprice Share", test_loans, metrics["pricing"]["reprice_share"])]:
-        assert measure(name, group, loans) == pytest.approx(expected, abs=5e-5), name
-    lost = measure("Reprice Profit", test_loans, loans)
-    assert lost == pytest.approx(metrics["actions"]["reprice_profit"], abs=1)
-    assert show("Reprice Profit", lost) == f"-${-lost:,.0f}"
+    tested = loans[loans["Vintage"] == config.TEST_VINTAGE]
+    low = tested[tested["Reprice"] == 1]
+    assert len(low) == metrics["pricing"]["reprice_loans"]
+    assert low["Profit Amount"].sum() == pytest.approx(
+        metrics["actions"]["reprice_profit"], abs=1)
+    # Readers can recount them from the two rates in the table (up to rounding).
+    gap = (tested["Break Even APR"] - tested["Lender APR"]).round(4)
+    assert (gap > config.REPRICE_GAP).sum() == pytest.approx(len(low), abs=1)
 
 
-def test_every_measure_has_a_preview_version(loans):
-    for name in MEASURES:
-        assert pd.notna(measure(name, loans, loans)), name
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+def test_every_page_has_the_same_filters():
+    for _, visuals in report_pages().values():
+        groups = [spec["visual"]["syncGroup"]["groupName"] for spec in visuals.values()
+                  if spec["visual"]["visualType"] == "slicer"]
+        assert groups == list(SLICERS)
 
 
-def test_rates_from_few_loans_stay_blank(loans):
-    for name in (n for n in MEASURES if n.endswith("+ loans)")):
-        assert pd.isna(measure(name, loans.head(MIN_LOANS - 1), loans)), name
-        assert pd.notna(measure(name, loans.head(MIN_LOANS), loans)), name
+def test_year_filter_leaves_the_test_year_visuals_alone():
+    pages = config.DASHBOARD_DIR / "AutoLoanRisk.Report" / "definition" / "pages"
+    for name, (_, visuals) in report_pages().items():
+        page = json.loads((pages / name / "page.json").read_text(encoding="utf-8"))
+        ignored = {link["target"] for link in page["visualInteractions"]
+                   if (link["source"], link["type"]) == ("slicer-vintage", "NoFilter")}
+        assert ignored == {n for n, spec in visuals.items() if "filterConfig" in spec}
 
 
+def test_visuals_do_not_overlap():
+    for page, (_, visuals) in report_pages().items():
+        boxes = {name: spec["position"] for name, spec in visuals.items()
+                 if name != "page-links"}          # these sit on the title bar
+        for (name, a), (other, b) in combinations(boxes.items(), 2):
+            assert (a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"]
+                    or a["y"] + a["height"] <= b["y"]
+                    or b["y"] + b["height"] <= a["y"]), (page, name, other)
+
+
+def test_screenshots_show_the_current_dashboard():
+    for page in PAGES:
+        assert (config.SCREENSHOT_DIR / f"{page}.png").exists(), page
+    pictured = (config.SCREENSHOT_DIR / "version.txt").read_text(encoding="utf-8")
+    assert pictured.strip() == fingerprint(), (
+        "The dashboard changed after its screenshots were taken. Open it in Power BI "
+        "Desktop, click Refresh, replace the pictures in dashboard/screenshots, then "
+        f"write {fingerprint()} into version.txt.")
+
+
+# ---------------------------------------------------------------------------
+# The file check itself must notice broken files
+# ---------------------------------------------------------------------------
 @pytest.fixture
 def project_copy(tmp_path):
     target = tmp_path / "dashboard"
@@ -88,32 +120,30 @@ def test_missing_required_property_is_reported(project_copy):
     assert any("layoutOptimization" in p for p in validate(project_copy))
 
 
-def test_unknown_field_is_reported(project_copy):
-    pages = project_copy / "AutoLoanRisk.Report" / "definition" / "pages"
-    for path in sorted(pages.glob("*/visuals/*/visual.json")):
-        text = path.read_text(encoding="utf-8")
-        if '"Default Rate"' in text:
-            path.write_text(text.replace('"Default Rate"', '"No Such Measure"'),
-                            encoding="utf-8")
-            break
-    assert any("No Such Measure" in p for p in validate(project_copy))
+def test_missing_theme_is_reported(project_copy):
+    next(project_copy.rglob("AutoLoanTheme.json")).unlink()
+    assert any("AutoLoanTheme.json: file is missing" in p for p in validate(project_copy))
+
+
+def test_unknown_column_in_a_measure_is_reported(project_copy):
+    path = next(project_copy.rglob("Loans.tmdl"))
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("Loans[Defaulted]", "Loans[Gone]"), encoding="utf-8")
+    assert any("Loans[Gone]" in p for p in validate(project_copy))
+
+
+@pytest.mark.parametrize("name, field", [("default-by-credit-tier", "Default Rate"),
+                                         ("default-by-credit-tier", "Risk Color"),
+                                         ("slicer-vintage", "Vintage")])
+def test_unknown_field_is_reported(project_copy, name, field):
+    path = next(project_copy.rglob(f"overview/visuals/{name}/visual.json"))
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace(f'"{field}"', '"No Such Field"'), encoding="utf-8")
+    assert any("No Such Field" in p for p in validate(project_copy))
 
 
 def test_sorting_by_a_field_that_is_not_shown_is_reported(project_copy):
-    pages = project_copy / "AutoLoanRisk.Report" / "definition" / "pages"
-    path = next(p for p in sorted(pages.glob("*/visuals/*/visual.json"))
-                if "sortDefinition" in p.read_text(encoding="utf-8"))
+    path = next(project_copy.rglob("overview/visuals/default-by-credit-tier/visual.json"))
     edit_json(path, lambda c: c["visual"]["query"]["sortDefinition"]["sort"][0]
               ["field"].update(Measure={"Property": "Net Loss"}))
     assert any("does not show" in p for p in validate(project_copy))
-
-
-def test_only_losing_cells_are_shaded_red():
-    colors = shades(np.array([[-0.02, 0.0, 0.005, 0.08, np.nan]]), RED_TO_BLUE)
-    red, _, blue, _ = colors[0, 0]
-    assert red > blue
-    assert colors[0, 1][:3] == pytest.approx((1, 1, 1), abs=0.01)
-    for column in (2, 3):
-        red, _, blue, _ = colors[0, column]
-        assert blue > red
-    assert (0, 4) not in colors
