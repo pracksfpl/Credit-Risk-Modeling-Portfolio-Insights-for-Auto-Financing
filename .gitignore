@@ -15,3 +15,6 @@ models/
 
 # Office lock files
 ~$*
+
+# PyCharm settings
+.idea/
